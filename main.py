@@ -99,6 +99,12 @@ def main():
     run.add_argument("--limit", type=int, default=12, choices=range(1, 101), metavar="1..100")
     run.add_argument("--seconds", type=int, default=300, choices=range(1, 1801), metavar="1..1800")
     run.add_argument("--cancel-file", type=Path, help=argparse.SUPPRESS)
+    connections = sub.add_parser("connections", help="Analyze connections in a fresh, independent output directory.")
+    connections.add_argument("root", type=Path)
+    connections.add_argument("--output", type=Path, required=True)
+    connections.add_argument("--static-only", action="store_true")
+    connections.add_argument("--model")
+    connections.add_argument("--effort")
     out = sub.add_parser("export")
     out.add_argument("snapshot")
     ui = sub.add_parser("review")
@@ -115,6 +121,14 @@ def main():
     from review_server import account_models, serve
 
     auth = ChatGPTAuth(data / "chatgpt")
+
+    async def connection_provider():
+        account = (await asyncio.to_thread(auth.status)).get("active")
+
+        async def refresh():
+            return await asyncio.to_thread(auth.token, account)
+
+        return Responses(await refresh(), refresh=refresh)
 
     async def run_analysis():
         account = (await asyncio.to_thread(auth.status)).get("active")
@@ -141,12 +155,19 @@ def main():
                              excluded=snap["excluded"], database=str(db_path))
             case "analyze":
                 value = asyncio.run(run_cancellable(run_analysis(), args.cancel_file))
+            case "connections":
+                from connection_run import run_connections
+                value = asyncio.run(run_connections(args.root, args.output, args.model or DEFAULT_MODEL,
+                                                    args.effort or DEFAULT_EFFORT,
+                                                    None if args.static_only else connection_provider))
             case "export":
                 value = export(db_path, args.snapshot)
             case "review":
                 serve(data, args.port, not args.no_browser)
                 return
         print(json.dumps(value, ensure_ascii=False, indent=2))
+        if args.command == "connections" and value["state"] in {"agent_failed", "cancelled"}:
+            raise SystemExit(1 if value["state"] == "agent_failed" else 130)
     except KeyboardInterrupt:
         print("Cancelled. Saved results are available for resume.", file=sys.stderr)
         raise SystemExit(130)

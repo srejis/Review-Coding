@@ -123,6 +123,42 @@ v2의 실행 프로필은 별도로 기록합니다. v1에서 사용한 Codex �
 
 JSON에는 단계별 Trace, 대기 경로, 하위 의미 버전, 미해결 경계가 포함됩니다.
 
+## 연결 전용 분석
+
+원본 Python 디렉터리와 새 결과 디렉터리를 지정합니다. 기존 SQLite와 의미화 결과는
+이 명령의 입력이나 출력으로 사용되지 않습니다. 기본 실행은 등록된 ChatGPT 계정으로
+연결만 조사합니다. `--static-only`를 붙이면 모델 요청 없이 정적 결과를 저장합니다.
+
+~~~powershell
+.\.venv\Scripts\python.exe -B main.py connections .\check_cases --output D:/review-experiments/check-cases-connections
+.\.venv\Scripts\python.exe -B main.py connections D:/project/09_The_Code/04_org_proto/97_rembg --output D:/review-experiments/rembg-static --static-only
+~~~
+
+| 기존 도구 이름 | 연결 전용 실행에서 제공하는 기능 |
+| --- | --- |
+| `read_unit` | 스냅샷의 단위 정보와 행 번호로 원본 조회 |
+| `lookup_symbol` | 정확한 이름과 스코프로 정의, 할당, 참조, 호출, import, 반환, 인자 위치 조회 |
+| `get_relations` | 호출 ID로 도달하는 함수 후보, 실행 조건, 값의 이동 및 덮어쓰기 근거 조회 |
+| `submit_relations` | 호출 ID와 연결 대상 제출. 구문 소유자, 후보 근거, 확실성을 검증 |
+
+`snapshot.json`에는 원본과 구조 단위가, `facts.json`에는 AST 위치와 바인딩 범위가
+들어 있습니다. `cfg.json`의 노드와 분기 간선은 `calls.json`의 프로그램 경로에서
+참조합니다. 같은 행의 호출도 열 범위로 구분합니다. `calls.json`에는 확인된 호출,
+후보, 외부 호출과 미해결 구문이 모두 남습니다. 각 값 경로에는 사용 이전의 할당,
+덮어쓴 바인딩, 인자와 반환 전달이 기록됩니다.
+
+`static-relations.json`은 정적 기준선이고 `relations.json`은 모델 제출을 통과한 표시용
+관계입니다. 같은 구조 단위에서 같은 대상을 부르는 여러 구문은 한 간선으로 합치되
+모든 호출 ID를 보존합니다. 후보 및 외부·미해결 결정, 제출 거절과 누락은
+`decisions.json`에서 호출 ID로 원본 근거와 대조할 수 있습니다. `summary.json`에는
+집계와 시간을, `agent-events.jsonl`에는 모델 요청과 도구 사용을 기록합니다.
+
+정적 분석은 리터럴 분기, 루프, 예외 경로, 제한된 동기 호출·반환과 객체 상태를
+추적합니다. 외부 구현, 리플렉션, 컨테이너를 통한 동적 디스패치, 동시 실행 등에는
+분석 경계가 있습니다. 호출 근거에는 해당 경계를 기록하며 가능한 경로의 길이와 수를
+제한합니다. 모델은 스냅샷의 근거로 연결의 표시 여부를 판단하며 누락을 다시 제출하는
+자동 보완 단계는 없습니다.
+
 
 ## 단일 에이전트 전수 실험
 

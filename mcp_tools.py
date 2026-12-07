@@ -55,6 +55,26 @@ PHASE_TOOLS = {
 }
 
 
+def read_source(units, files, uid, start=None):
+    unit = units[uid]
+    lines = files[unit["file"]]["source"].splitlines()
+    if start is None:
+        start = unit["line"]
+    if not 1 <= start <= max(1, len(lines)):
+        raise ValueError("Source line outside this file.")
+    end = min(start + 79, len(lines))
+    if sum(len(line) for line in lines[start-1:end]) > 16000:
+        while end > start and sum(len(line) for line in lines[start-1:end]) > 16000:
+            end -= 1
+        if len(lines[start-1]) > 16000:
+            raise ValueError("Source line exceeds tool transport limit. Record it as unresolved.")
+    parent = units.get(unit["parent"])
+    children = [AnalysisTools.summary(child) for child in units.values()
+                if child["parent"] == uid][:50]
+    return dict(unit=unit, parent=AnalysisTools.summary(parent) if parent else None, children=children,
+                start=start, end=end, file_lines=len(lines), lines=lines[start-1:end], effects=[])
+
+
 class AnalysisTools:
     def __init__(self, path, revision, profile, uid, phase, dependencies=None, meaning_inputs=None, *, recover=False):
         self.path, self.revision, self.profile, self.uid = path, revision, profile, uid
@@ -116,24 +136,12 @@ class AnalysisTools:
             start = (args.get("page", 1) - 1) * 50
             return dict(total=len(units), units=[self.summary(u) for u in units[start:start+50]])
         if name == "read_unit":
-            unit = self.units[args["unit"]]
-            lines = self.snapshot["files"][unit["file"]]["source"].splitlines()
-            start = args.get("start", unit["line"])
-            if not 1 <= start <= max(1, len(lines)):
-                raise ValueError("Source line outside this file.")
-            end = min(start + 79, len(lines))
-            if sum(len(line) for line in lines[start-1:end]) > 16000:
-                while end > start and sum(len(line) for line in lines[start-1:end]) > 16000:
-                    end -= 1
-                if len(lines[start-1]) > 16000:
-                    raise ValueError("Source line exceeds tool transport limit. Record it as unresolved.")
-            self.read.setdefault(unit["id"], set()).update(range(start, end+1))
-            parent = self.units.get(unit["parent"])
-            effects = self.effects(unit, start, end) if self.phase == "semantic" else []
-            return dict(unit=unit, parent=self.summary(parent) if parent else None, children=[self.summary(u) for u in self.units.values()
-                                           if u["parent"] == unit["id"]][:50],
-                        start=start, end=end, file_lines=len(lines),
-                        lines=lines[start-1:end], effects=effects)
+            page = read_source(self.units, self.snapshot["files"], args["unit"], args.get("start"))
+            start, end = page["start"], page["end"]
+            self.read.setdefault(args["unit"], set()).update(range(start, end+1))
+            if self.phase == "semantic":
+                page["effects"] = self.effects(page["unit"], start, end)
+            return page
         if name == "lookup_symbol":
             return [self.summary(u) for u in self.units.values()
                     if u["name"] == args["name"] and u["kind"] != "block"][:50]
