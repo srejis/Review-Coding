@@ -105,9 +105,17 @@ def main():
     connections.add_argument("root", type=Path)
     connections.add_argument("--output", type=Path, required=True)
     connections.add_argument("--static-only", action="store_true")
+    connections.add_argument("--method", choices=("static-review", "names"), default="static-review")
     connections.add_argument("--model")
     connections.add_argument("--effort")
     connections.add_argument("--workers", type=lambda value: worker_count(int(value)), default=DEFAULT_WORKERS)
+    comparison = sub.add_parser("compare-connections", help="Compare three connection-only methods on one snapshot.")
+    comparison.add_argument("root", type=Path)
+    comparison.add_argument("--output", type=Path, required=True)
+    comparison.add_argument("--oracle", type=Path, help="JSON list of source-reviewed call or inheritance cases.")
+    comparison.add_argument("--model")
+    comparison.add_argument("--effort")
+    comparison.add_argument("--workers", type=lambda value: worker_count(int(value)), default=DEFAULT_WORKERS)
     out = sub.add_parser("export")
     out.add_argument("snapshot")
     ui = sub.add_parser("review")
@@ -116,6 +124,8 @@ def main():
     args = parser.parse_args()
     if args.command == "analyze" and args.previous_profile and not args.recover:
         parser.error("--previous-profile requires --recover")
+    if args.command == "connections" and args.method == "names" and args.static_only:
+        parser.error("--static-only requires --method static-review")
     data = args.data.resolve()
     db_path = data / "review.sqlite3"
     from agent import analyze
@@ -146,6 +156,18 @@ def main():
                                  recover=args.recover, previous=encode(json.loads(args.previous_profile.read_text(
                                      encoding="utf-8-sig"))) if args.previous_profile else None,
                                  workers=args.workers)
+
+    async def run_names():
+        from connection_run import write
+        from name_connections import run_name_connections
+        revision, frozen = snapshot(args.root, args.output)
+        provider = await connection_provider()
+        async with provider.client:
+            result = await run_name_connections(frozen, revision, args.output, provider,
+                                                args.model or DEFAULT_MODEL, args.effort or DEFAULT_EFFORT,
+                                                args.workers)
+        write(args.output, "snapshot.json", dict(root=str(args.root.resolve()), revision=revision, **frozen))
+        return result
     try:
         match args.command:
             case "status":
@@ -160,11 +182,19 @@ def main():
             case "analyze":
                 value = asyncio.run(run_cancellable(run_analysis(), args.cancel_file))
             case "connections":
-                from connection_run import run_connections
-                value = asyncio.run(run_connections(args.root, args.output, args.model or DEFAULT_MODEL,
-                                                    args.effort or DEFAULT_EFFORT,
-                                                    None if args.static_only else connection_provider,
-                                                    workers=args.workers))
+                if args.method == "names":
+                    value = asyncio.run(run_names())
+                else:
+                    from connection_run import run_connections
+                    value = asyncio.run(run_connections(args.root, args.output, args.model or DEFAULT_MODEL,
+                                                        args.effort or DEFAULT_EFFORT,
+                                                        None if args.static_only else connection_provider,
+                                                        workers=args.workers))
+            case "compare-connections":
+                from connection_compare import compare_connections
+                value = asyncio.run(compare_connections(args.root, args.output, args.model or DEFAULT_MODEL,
+                                                          args.effort or DEFAULT_EFFORT, args.workers,
+                                                          connection_provider, oracle=args.oracle))
             case "export":
                 value = export(db_path, args.snapshot)
             case "review":

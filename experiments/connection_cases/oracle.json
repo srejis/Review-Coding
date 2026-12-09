@@ -1,0 +1,17 @@
+[
+  {"source":"library.py.Base.apply","expression":"increment","targets":["library.py.increment"],"label":"local function"},
+  {"source":"sample.py.direct","expression":"step","targets":["library.py.increment"],"label":"import alias"},
+  {"source":"sample.py.overwritten","expression":"cb","targets":["library.py.double"],"label":"overwritten binding"},
+  {"source":"sample.py.alternatives","expression":"cb","targets":["library.py.increment","library.py.double"],"conditional":true,"label":"two conditional bindings"},
+  {"source":"sample.py.indirect","expression":"factory","targets":["sample.py.factory"],"label":"inner factory call"},
+  {"source":"sample.py.indirect","expression":"factory()","targets":["library.py.increment"],"label":"call through the return value"},
+  {"source":"sample.py.dispatch","expression":"fn","targets":["library.py.double"],"conditional":true,"label":"known callback path; other callers may pass another callable"},
+  {"source":"sample.py.entry","expression":"dispatch","targets":["sample.py.dispatch"],"label":"direct call that passes a callback"},
+  {"source":"sample.py.transitive","expression":"direct","targets":["sample.py.direct"],"label":"direct edge only; increment is transitive"},
+  {"source":"sample.py.stored_only","no_call":true,"targets":[],"label":"function stored and returned without invocation"},
+  {"source":"sample.py.Derived","kind":"inheritance","targets":["library.py.Base"],"label":"explicit imported base"},
+  {"source":"sample.py.inherited","expression":"Derived","targets":["sample.py.Derived"],"label":"class construction"},
+  {"source":"sample.py.inherited","expression":"item.apply","targets":["library.py.Base.apply"],"label":"inherited instance method"},
+  {"source":"sample.py.dynamic","expression":"getattr","targets":[],"boundary":"external","label":"built-in getattr"},
+  {"source":"sample.py.dynamic","expression":"getattr(obj, name)","targets":[],"boundary":"unresolved","label":"runtime attribute name and receiver"}
+]

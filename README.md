@@ -131,6 +131,20 @@ JSON에는 단계별 Trace, 대기 경로, 하위 의미 버전, 미해결 경�
 
 ## 연결 전용 분석
 
+`connections --method names`는 분석 단위별 이름과 호출 위치를 입력으로 받아 바인딩을
+조사합니다. `findings.json`에 출처·조건·근거와 누락을, `relations.json`에 조사한 직접
+호출·참조·상속을 기록합니다. `compare-connections`는 동일 스냅샷으로 기존 AI 주도,
+정적 분석 후 AI 검토, 전체 이름 추적을 한 번씩 실행합니다. 결과는 각각 `ai`,
+`static-review`, `names`에 저장됩니다. `--oracle`을 지정하면 `comparison.json`에서
+원본으로 확인한 사례의 정확한 연결, 과잉 확정, 누락과 세 방식의 그래프 차이를 볼 수
+있습니다. 호출 위치를 줄로만 인용한 기존 제출은 구문 하나를 식별할 수 있을 때
+호출 위치별 점수에 반영합니다.
+
+~~~powershell
+.\.venv\Scripts\python.exe -B main.py compare-connections .\experiments\connection_cases --oracle .\experiments\connection_cases\oracle.json --output D:/review-experiments/connection-methods-small --workers 4
+.\.venv\Scripts\python.exe -B main.py connections .\check_cases --method names --output D:/review-experiments/check-cases-names --workers 4
+~~~
+
 원본 Python 디렉터리와 새 결과 디렉터리를 지정합니다. 기존 SQLite와 의미화 결과는
 이 명령의 입력이나 출력으로 사용되지 않습니다. 기본 실행은 등록된 ChatGPT 계정으로
 연결만 조사합니다. `--static-only`를 붙이면 모델 요청 없이 정적 결과를 저장합니다.

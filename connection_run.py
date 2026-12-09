@@ -103,12 +103,13 @@ async def investigate(provider, directory, model, effort, tools, sites, metrics,
             break
 
 
-async def run_connections(root, directory, model, effort, create_provider=None, *, workers=DEFAULT_WORKERS):
+async def run_connections(root, directory, model, effort, create_provider=None, *, workers=DEFAULT_WORKERS,
+                          frozen_snapshot=None):
     worker_count(workers)
     started = time.monotonic()
     directory = directory.resolve()
     root = root.resolve(strict=True)
-    revision, frozen = snapshot(root, directory)
+    revision, frozen = frozen_snapshot if frozen_snapshot is not None else snapshot(root, directory)
     directory.mkdir(parents=True, exist_ok=False)
     static_started = time.monotonic()
     write(directory, "snapshot.json", dict(root=str(root), revision=revision, **frozen))
