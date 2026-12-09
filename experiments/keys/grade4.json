@@ -1,0 +1,270 @@
+{
+  "version": "4.0",
+  "paper_version": "4.0",
+  "questions": {
+    "Q1": {
+      "expected": [
+        {
+          "source": "rembg/bg.py::get_concat_v_multi",
+          "target": "rembg/bg.py::get_concat_v",
+          "kind": "call",
+          "line": 141,
+          "condition": "An image remains after imgs.pop(0).",
+          "evidence": "The loop body calls the module-level function defined on line 145. The list pop is external."
+        }
+      ]
+    },
+    "Q2": {
+      "expected": [],
+      "evidence": "Lines 156–159 construct and paste PIL images. PIL.Image comes from line 22. None of the methods, attributes or parameters denotes a project node."
+    },
+    "Q3": {
+      "expected": [
+        {
+          "source": "rembg/sessions/u2net.py::U2netSession",
+          "target": "rembg/sessions/base.py::BaseSession",
+          "kind": "inheritance",
+          "line": 12,
+          "condition": "Class definition executes.",
+          "evidence": "Line 9 imports the explicit base from .base, where BaseSession is defined at line 10."
+        }
+      ]
+    },
+    "Q4": {
+      "expected": [
+        {
+          "source": "rembg/sessions/u2net.py::U2netSession.predict",
+          "target": "rembg/sessions/base.py::BaseSession.normalize",
+          "kind": "call",
+          "line": 31,
+          "condition": "predict executes on the repository U2netSession implementation.",
+          "evidence": "self.normalize resolves through BaseSession, which defines normalize on line 40. inner_session.run calls the external inference runtime."
+        }
+      ]
+    },
+    "Q5": {
+      "expected": [
+        {
+          "source": "tests/test_remove.py::test_remove",
+          "target": "rembg/bg.py::remove",
+          "kind": "call",
+          "line": 43,
+          "evidence": "Line 7 imports package re-exports defined in rembg/__init__.py. Both nested calls execute.",
+          "condition": "Test iterates a model and reads its fixture."
+        },
+        {
+          "source": "tests/test_remove.py::test_remove",
+          "target": "rembg/session_factory.py::new_session",
+          "kind": "call",
+          "line": 43,
+          "evidence": "Line 7 imports package re-exports defined in rembg/__init__.py. Both nested calls execute.",
+          "condition": "Test iterates a model and reads its fixture."
+        }
+      ]
+    },
+    "Q6": {
+      "expected": [
+        {
+          "source": "rembg/commands/p_command.py::p_command.EventHandler.on_any_event",
+          "target": "rembg/commands/p_command.py::p_command.process",
+          "kind": "call",
+          "line": 213,
+          "evidence": "Nested handler closes over the enclosing function defined on line 157. pathlib.Path is external.",
+          "condition": "Watched path exists and passes deletion and stop-file checks."
+        }
+      ]
+    },
+    "Q7": {
+      "expected": [
+        {
+          "source": "rembg/commands/p_command.py::p_command",
+          "target": "rembg/commands/p_command.py::p_command.EventHandler",
+          "kind": "call",
+          "line": 215,
+          "evidence": "Local class defined at line 198 is instantiated after its body executes.",
+          "condition": "Watch mode enabled."
+        }
+      ]
+    },
+    "Q8": {
+      "expected": [
+        {
+          "source": "rembg/commands/s_command.py::s_command.gr_app",
+          "target": "rembg/commands/s_command.py::s_command.gr_app.inference",
+          "kind": "reference",
+          "line": 338,
+          "evidence": "The nested function defined at line 308 is passed as the first argument of gr.Interface.",
+          "condition": "UI is constructed."
+        }
+      ]
+    },
+    "Q9": {
+      "expected": [
+        {
+          "source": "rembg/sessions/dis_custom.py::DisCustomSession.__init__",
+          "target": "rembg/sessions/base.py::BaseSession.__init__",
+          "kind": "call",
+          "line": 29,
+          "evidence": "Zero-argument super uses the lexical class and its explicit base imported on line 9.",
+          "condition": "Initialization reaches the call after validating the model path."
+        }
+      ]
+    },
+    "Q10": {
+      "expected": [
+        {
+          "source": "rembg/session_factory.py::new_session",
+          "target": "rembg/sessions/birefnet_general.py::BiRefNetSessionGeneral",
+          "kind": "call",
+          "line": 48,
+          "evidence": "The loop selects a class from sessions_class, the list of values in the source registry. Local constructors are represented by the class node.",
+          "condition": "The matching registered model is selected and session option setup succeeds. Selected registry value: BiRefNetSessionGeneral."
+        },
+        {
+          "source": "rembg/session_factory.py::new_session",
+          "target": "rembg/sessions/birefnet_general_lite.py::BiRefNetSessionGeneralLite",
+          "kind": "call",
+          "line": 48,
+          "evidence": "The loop selects a class from sessions_class, the list of values in the source registry. Local constructors are represented by the class node.",
+          "condition": "The matching registered model is selected and session option setup succeeds. Selected registry value: BiRefNetSessionGeneralLite."
+        },
+        {
+          "source": "rembg/session_factory.py::new_session",
+          "target": "rembg/sessions/birefnet_portrait.py::BiRefNetSessionPortrait",
+          "kind": "call",
+          "line": 48,
+          "evidence": "The loop selects a class from sessions_class, the list of values in the source registry. Local constructors are represented by the class node.",
+          "condition": "The matching registered model is selected and session option setup succeeds. Selected registry value: BiRefNetSessionPortrait."
+        },
+        {
+          "source": "rembg/session_factory.py::new_session",
+          "target": "rembg/sessions/birefnet_dis.py::BiRefNetSessionDIS",
+          "kind": "call",
+          "line": 48,
+          "evidence": "The loop selects a class from sessions_class, the list of values in the source registry. Local constructors are represented by the class node.",
+          "condition": "The matching registered model is selected and session option setup succeeds. Selected registry value: BiRefNetSessionDIS."
+        },
+        {
+          "source": "rembg/session_factory.py::new_session",
+          "target": "rembg/sessions/birefnet_hrsod.py::BiRefNetSessionHRSOD",
+          "kind": "call",
+          "line": 48,
+          "evidence": "The loop selects a class from sessions_class, the list of values in the source registry. Local constructors are represented by the class node.",
+          "condition": "The matching registered model is selected and session option setup succeeds. Selected registry value: BiRefNetSessionHRSOD."
+        },
+        {
+          "source": "rembg/session_factory.py::new_session",
+          "target": "rembg/sessions/birefnet_cod.py::BiRefNetSessionCOD",
+          "kind": "call",
+          "line": 48,
+          "evidence": "The loop selects a class from sessions_class, the list of values in the source registry. Local constructors are represented by the class node.",
+          "condition": "The matching registered model is selected and session option setup succeeds. Selected registry value: BiRefNetSessionCOD."
+        },
+        {
+          "source": "rembg/session_factory.py::new_session",
+          "target": "rembg/sessions/birefnet_massive.py::BiRefNetSessionMassive",
+          "kind": "call",
+          "line": 48,
+          "evidence": "The loop selects a class from sessions_class, the list of values in the source registry. Local constructors are represented by the class node.",
+          "condition": "The matching registered model is selected and session option setup succeeds. Selected registry value: BiRefNetSessionMassive."
+        },
+        {
+          "source": "rembg/session_factory.py::new_session",
+          "target": "rembg/sessions/dis_anime.py::DisSession",
+          "kind": "call",
+          "line": 48,
+          "evidence": "The loop selects a class from sessions_class, the list of values in the source registry. Local constructors are represented by the class node.",
+          "condition": "The matching registered model is selected and session option setup succeeds. Selected registry value: DisSession."
+        },
+        {
+          "source": "rembg/session_factory.py::new_session",
+          "target": "rembg/sessions/dis_custom.py::DisCustomSession",
+          "kind": "call",
+          "line": 48,
+          "evidence": "The loop selects a class from sessions_class, the list of values in the source registry. Local constructors are represented by the class node.",
+          "condition": "The matching registered model is selected and session option setup succeeds. Selected registry value: DisCustomSession."
+        },
+        {
+          "source": "rembg/session_factory.py::new_session",
+          "target": "rembg/sessions/dis_general_use.py::DisSession",
+          "kind": "call",
+          "line": 48,
+          "evidence": "The loop selects a class from sessions_class, the list of values in the source registry. Local constructors are represented by the class node.",
+          "condition": "The matching registered model is selected and session option setup succeeds. Selected registry value: DisSession."
+        },
+        {
+          "source": "rembg/session_factory.py::new_session",
+          "target": "rembg/sessions/sam.py::SamSession",
+          "kind": "call",
+          "line": 48,
+          "evidence": "The loop selects a class from sessions_class, the list of values in the source registry. Local constructors are represented by the class node.",
+          "condition": "The matching registered model is selected and session option setup succeeds. Selected registry value: SamSession."
+        },
+        {
+          "source": "rembg/session_factory.py::new_session",
+          "target": "rembg/sessions/silueta.py::SiluetaSession",
+          "kind": "call",
+          "line": 48,
+          "evidence": "The loop selects a class from sessions_class, the list of values in the source registry. Local constructors are represented by the class node.",
+          "condition": "The matching registered model is selected and session option setup succeeds. Selected registry value: SiluetaSession."
+        },
+        {
+          "source": "rembg/session_factory.py::new_session",
+          "target": "rembg/sessions/u2net_cloth_seg.py::Unet2ClothSession",
+          "kind": "call",
+          "line": 48,
+          "evidence": "The loop selects a class from sessions_class, the list of values in the source registry. Local constructors are represented by the class node.",
+          "condition": "The matching registered model is selected and session option setup succeeds. Selected registry value: Unet2ClothSession."
+        },
+        {
+          "source": "rembg/session_factory.py::new_session",
+          "target": "rembg/sessions/u2net_custom.py::U2netCustomSession",
+          "kind": "call",
+          "line": 48,
+          "evidence": "The loop selects a class from sessions_class, the list of values in the source registry. Local constructors are represented by the class node.",
+          "condition": "The matching registered model is selected and session option setup succeeds. Selected registry value: U2netCustomSession."
+        },
+        {
+          "source": "rembg/session_factory.py::new_session",
+          "target": "rembg/sessions/u2net_human_seg.py::U2netHumanSegSession",
+          "kind": "call",
+          "line": 48,
+          "evidence": "The loop selects a class from sessions_class, the list of values in the source registry. Local constructors are represented by the class node.",
+          "condition": "The matching registered model is selected and session option setup succeeds. Selected registry value: U2netHumanSegSession."
+        },
+        {
+          "source": "rembg/session_factory.py::new_session",
+          "target": "rembg/sessions/u2net.py::U2netSession",
+          "kind": "call",
+          "line": 48,
+          "evidence": "The loop selects a class from sessions_class, the list of values in the source registry. Local constructors are represented by the class node.",
+          "condition": "The matching registered model is selected and session option setup succeeds. Selected registry value: U2netSession."
+        },
+        {
+          "source": "rembg/session_factory.py::new_session",
+          "target": "rembg/sessions/u2netp.py::U2netpSession",
+          "kind": "call",
+          "line": 48,
+          "evidence": "The loop selects a class from sessions_class, the list of values in the source registry. Local constructors are represented by the class node.",
+          "condition": "The matching registered model is selected and session option setup succeeds. Selected registry value: U2netpSession."
+        },
+        {
+          "source": "rembg/session_factory.py::new_session",
+          "target": "rembg/sessions/bria_rmbg.py::BriaRmBgSession",
+          "kind": "call",
+          "line": 48,
+          "evidence": "The loop selects a class from sessions_class, the list of values in the source registry. Local constructors are represented by the class node.",
+          "condition": "The matching registered model is selected and session option setup succeeds. Selected registry value: BriaRmBgSession."
+        },
+        {
+          "source": "rembg/session_factory.py::new_session",
+          "target": "rembg/sessions/ben_custom.py::BenCustomSession",
+          "kind": "call",
+          "line": 48,
+          "evidence": "The loop selects a class from sessions_class, the list of values in the source registry. Local constructors are represented by the class node.",
+          "condition": "The matching registered model is selected and session option setup succeeds. Selected registry value: BenCustomSession."
+        }
+      ]
+    }
+  }
+}

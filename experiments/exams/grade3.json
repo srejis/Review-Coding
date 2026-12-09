@@ -1,0 +1,69 @@
+{
+  "version": "3.0",
+  "kinds": [
+    "call",
+    "inheritance",
+    "reference"
+  ],
+  "pass": {
+    "exact_question_percent": 100,
+    "wrong_confirmed": 0
+  },
+  "scope": "Direct project-local outgoing edges evidenced in the inclusive source ranges. A callee or explicit base is counted under its specific kind once. Include a candidate separately if dispatch cannot be confirmed. External objects and local variables are not source nodes.",
+  "questions": [
+    {
+      "id": "Q1",
+      "path": "rembg/bg.py",
+      "line": 139,
+      "end_line": 142
+    },
+    {
+      "id": "Q2",
+      "path": "rembg/bg.py",
+      "line": 156,
+      "end_line": 159
+    },
+    {
+      "id": "Q3",
+      "path": "rembg/sessions/u2net.py",
+      "line": 12,
+      "end_line": 12
+    },
+    {
+      "id": "Q4",
+      "path": "rembg/sessions/u2net.py",
+      "line": 29,
+      "end_line": 34
+    },
+    {
+      "id": "Q5",
+      "path": "tests/test_remove.py",
+      "line": 43,
+      "end_line": 43
+    },
+    {
+      "id": "Q6",
+      "path": "rembg/commands/p_command.py",
+      "line": 213,
+      "end_line": 213
+    },
+    {
+      "id": "Q7",
+      "path": "rembg/commands/p_command.py",
+      "line": 215,
+      "end_line": 215
+    },
+    {
+      "id": "Q8",
+      "path": "rembg/commands/s_command.py",
+      "line": 338,
+      "end_line": 338
+    },
+    {
+      "id": "Q9",
+      "path": "rembg/sessions/dis_custom.py",
+      "line": 29,
+      "end_line": 29
+    }
+  ]
+}

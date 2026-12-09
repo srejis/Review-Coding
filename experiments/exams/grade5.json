@@ -1,0 +1,330 @@
+{
+  "version": "5.0",
+  "kinds": [
+    "call",
+    "inheritance",
+    "reference",
+    "contains",
+    "data",
+    "state",
+    "condition"
+  ],
+  "pass": {
+    "exact_question_percent": 100,
+    "wrong_confirmed": 0
+  },
+  "scope": "Direct project-local outgoing edges evidenced in the inclusive source ranges. A callee or explicit base is counted under its specific kind once. Include a candidate separately if dispatch cannot be confirmed. External objects and local variables are not source nodes. On the whole-file questions include all source-defined node relation kinds, including declaration containment. Record conditions for dispatch and boundaries for unresolved paths. Structural blocks map to their owning function. Grade 1-4 questions retain their original relation kinds. For whole-file questions, attribute evaluations of function defaults, decorators and annotations to their enclosing execution unit. Explicit bases use the subclass as source. For a def or class, contains points from its lexical parent to the declared node. A plain read of a named structural declaration is reference. For a cross-node non-callable value, data points from the consumer to its source owner, condition applies when its value directly controls a test and state applies when the consumer updates the shared value. Treat a single use under its most specific kind. A plain import points to the exported declaration, or to the defining module for an exported non-node value. Use the full source to justify any local target. Distinguish reachable conditional implementations from unsubstantiated guesses; report any externally controlled remainder.",
+  "questions": [
+    {
+      "id": "Q1",
+      "path": "rembg/bg.py",
+      "line": 139,
+      "end_line": 142
+    },
+    {
+      "id": "Q2",
+      "path": "rembg/bg.py",
+      "line": 156,
+      "end_line": 159
+    },
+    {
+      "id": "Q3",
+      "path": "rembg/sessions/u2net.py",
+      "line": 12,
+      "end_line": 12
+    },
+    {
+      "id": "Q4",
+      "path": "rembg/sessions/u2net.py",
+      "line": 29,
+      "end_line": 34
+    },
+    {
+      "id": "Q5",
+      "path": "tests/test_remove.py",
+      "line": 43,
+      "end_line": 43
+    },
+    {
+      "id": "Q6",
+      "path": "rembg/commands/p_command.py",
+      "line": 213,
+      "end_line": 213
+    },
+    {
+      "id": "Q7",
+      "path": "rembg/commands/p_command.py",
+      "line": 215,
+      "end_line": 215
+    },
+    {
+      "id": "Q8",
+      "path": "rembg/commands/s_command.py",
+      "line": 338,
+      "end_line": 338
+    },
+    {
+      "id": "Q9",
+      "path": "rembg/sessions/dis_custom.py",
+      "line": 29,
+      "end_line": 29
+    },
+    {
+      "id": "Q10",
+      "path": "rembg/session_factory.py",
+      "line": 48,
+      "end_line": 48
+    },
+    {
+      "id": "F01",
+      "path": "rembg/__init__.py",
+      "line": 1,
+      "end_line": 12
+    },
+    {
+      "id": "F02",
+      "path": "rembg/bg.py",
+      "line": 1,
+      "end_line": 335
+    },
+    {
+      "id": "F03",
+      "path": "rembg/cli.py",
+      "line": 1,
+      "end_line": 35
+    },
+    {
+      "id": "F04",
+      "path": "rembg/commands/__init__.py",
+      "line": 1,
+      "end_line": 13
+    },
+    {
+      "id": "F05",
+      "path": "rembg/commands/b_command.py",
+      "line": 1,
+      "end_line": 178
+    },
+    {
+      "id": "F06",
+      "path": "rembg/commands/d_command.py",
+      "line": 1,
+      "end_line": 15
+    },
+    {
+      "id": "F07",
+      "path": "rembg/commands/i_command.py",
+      "line": 1,
+      "end_line": 108
+    },
+    {
+      "id": "F08",
+      "path": "rembg/commands/p_command.py",
+      "line": 1,
+      "end_line": 225
+    },
+    {
+      "id": "F09",
+      "path": "rembg/commands/s_command.py",
+      "line": 1,
+      "end_line": 374
+    },
+    {
+      "id": "F10",
+      "path": "rembg/session_factory.py",
+      "line": 1,
+      "end_line": 48
+    },
+    {
+      "id": "F11",
+      "path": "rembg/sessions/__init__.py",
+      "line": 1,
+      "end_line": 86
+    },
+    {
+      "id": "F12",
+      "path": "rembg/sessions/base.py",
+      "line": 1,
+      "end_line": 88
+    },
+    {
+      "id": "F13",
+      "path": "rembg/sessions/ben_custom.py",
+      "line": 1,
+      "end_line": 98
+    },
+    {
+      "id": "F14",
+      "path": "rembg/sessions/birefnet_cod.py",
+      "line": 1,
+      "end_line": 52
+    },
+    {
+      "id": "F15",
+      "path": "rembg/sessions/birefnet_dis.py",
+      "line": 1,
+      "end_line": 52
+    },
+    {
+      "id": "F16",
+      "path": "rembg/sessions/birefnet_general.py",
+      "line": 1,
+      "end_line": 91
+    },
+    {
+      "id": "F17",
+      "path": "rembg/sessions/birefnet_general_lite.py",
+      "line": 1,
+      "end_line": 52
+    },
+    {
+      "id": "F18",
+      "path": "rembg/sessions/birefnet_hrsod.py",
+      "line": 1,
+      "end_line": 52
+    },
+    {
+      "id": "F19",
+      "path": "rembg/sessions/birefnet_massive.py",
+      "line": 1,
+      "end_line": 52
+    },
+    {
+      "id": "F20",
+      "path": "rembg/sessions/birefnet_portrait.py",
+      "line": 1,
+      "end_line": 52
+    },
+    {
+      "id": "F21",
+      "path": "rembg/sessions/bria_rmbg.py",
+      "line": 1,
+      "end_line": 88
+    },
+    {
+      "id": "F22",
+      "path": "rembg/sessions/dis_anime.py",
+      "line": 1,
+      "end_line": 86
+    },
+    {
+      "id": "F23",
+      "path": "rembg/sessions/dis_custom.py",
+      "line": 1,
+      "end_line": 97
+    },
+    {
+      "id": "F24",
+      "path": "rembg/sessions/dis_general_use.py",
+      "line": 1,
+      "end_line": 86
+    },
+    {
+      "id": "F25",
+      "path": "rembg/sessions/sam.py",
+      "line": 1,
+      "end_line": 391
+    },
+    {
+      "id": "F26",
+      "path": "rembg/sessions/silueta.py",
+      "line": 1,
+      "end_line": 92
+    },
+    {
+      "id": "F27",
+      "path": "rembg/sessions/u2net.py",
+      "line": 1,
+      "end_line": 88
+    },
+    {
+      "id": "F28",
+      "path": "rembg/sessions/u2net_cloth_seg.py",
+      "line": 1,
+      "end_line": 143
+    },
+    {
+      "id": "F29",
+      "path": "rembg/sessions/u2net_custom.py",
+      "line": 1,
+      "end_line": 103
+    },
+    {
+      "id": "F30",
+      "path": "rembg/sessions/u2net_human_seg.py",
+      "line": 1,
+      "end_line": 88
+    },
+    {
+      "id": "F31",
+      "path": "rembg/sessions/u2netp.py",
+      "line": 1,
+      "end_line": 76
+    },
+    {
+      "id": "F32",
+      "path": "rembg.py",
+      "line": 1,
+      "end_line": 4
+    },
+    {
+      "id": "F33",
+      "path": "tests/test_remove.py",
+      "line": 1,
+      "end_line": 74
+    }
+  ],
+  "final": true,
+  "question_kinds": {
+    "Q1": [
+      "call",
+      "inheritance",
+      "reference"
+    ],
+    "Q2": [
+      "call",
+      "inheritance",
+      "reference"
+    ],
+    "Q3": [
+      "call",
+      "inheritance",
+      "reference"
+    ],
+    "Q4": [
+      "call",
+      "inheritance",
+      "reference"
+    ],
+    "Q5": [
+      "call",
+      "inheritance",
+      "reference"
+    ],
+    "Q6": [
+      "call",
+      "inheritance",
+      "reference"
+    ],
+    "Q7": [
+      "call",
+      "inheritance",
+      "reference"
+    ],
+    "Q8": [
+      "call",
+      "inheritance",
+      "reference"
+    ],
+    "Q9": [
+      "call",
+      "inheritance",
+      "reference"
+    ],
+    "Q10": [
+      "call",
+      "inheritance",
+      "reference"
+    ]
+  }
+}

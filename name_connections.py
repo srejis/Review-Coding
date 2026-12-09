@@ -4,6 +4,7 @@ import asyncio
 from collections import Counter, defaultdict
 import json
 import time
+import httpx
 
 from connection_index import ConnectionIndex
 from connection_run import log, write
@@ -169,15 +170,18 @@ def compact_fact(row, *, include_owner=False):
     if include_owner:
         item["unit"] = row["unit"]
     item["name"] = (row.get("expression") or row["name"])[:220]
-    for key in ("target", "imported", "module", "level", "declaration"):
+    for key in ("target", "imported", "module", "level", "declaration", "proposal", "explanation"):
         if row.get(key) is not None:
             item[key] = row[key]
     return item
 
 
-def direct_relations(facts, findings):
+def direct_relations(facts, findings, *, declaration_edges=False):
     edges = {}
     kinds = {"call": "call", "base": "inheritance", "reference": "reference"}
+    if declaration_edges:
+        kinds["definition"] = "contains"
+        kinds.update({f"{kind}_origin": kind for kind in ("data", "state", "condition", "reference", "call")})
     for item in findings:
         fact = facts[item["fact"]]
         kind = kinds.get(fact["kind"])
@@ -192,17 +196,23 @@ def direct_relations(facts, findings):
     return list(edges.values())
 
 
-async def investigate(provider, tools, unit, model, effort, record):
+async def investigate(provider, tools, unit, model, effort, record, *, request_limit=REQUESTS_PER_BATCH,
+                      transport_attempts=1):
     messages = [dict(role="user", content=encode(dict(unit=unit, occurrences=[compact_fact(row) for row in tools.batch],
-                                                      request_limit=REQUESTS_PER_BATCH)))]
-    for turn in range(1, REQUESTS_PER_BATCH + 1):
-        record(state="model_request_started", turn=turn)
-        try:
-            async with asyncio.timeout(150):
-                reply = await provider.generate(model, effort, INSTRUCTIONS, messages, WIRE)
-        except (Exception, asyncio.CancelledError) as exc:
-            record(state="model_request_failed", turn=turn, code=getattr(exc, "code", type(exc).__name__), error=str(exc))
-            raise
+                                                      request_limit=request_limit)))]
+    for turn in range(1, request_limit + 1):
+        for attempt in range(1, transport_attempts + 1):
+            record(state="model_request_started", turn=turn, attempt=attempt)
+            try:
+                async with asyncio.timeout(150):
+                    reply = await provider.generate(model, effort, INSTRUCTIONS, messages, WIRE)
+                break
+            except (Exception, asyncio.CancelledError) as exc:
+                record(state="model_request_failed", turn=turn, attempt=attempt,
+                       code=getattr(exc, "code", type(exc).__name__), error=str(exc))
+                if not isinstance(exc, (httpx.TransportError, TimeoutError)) or attempt == transport_attempts:
+                    raise
+                await asyncio.sleep(2 ** (attempt - 1))
         record(state="response_completed", turn=turn, usage=reply.get("usage"))
         calls = [item for item in reply.get("output", ()) if item.get("type") == "function_call"]
         if not calls:
@@ -223,17 +233,19 @@ async def investigate(provider, tools, unit, model, effort, record):
     return "request_limit"
 
 
-async def run_name_connections(frozen, revision, directory, provider, model, effort, workers):
+async def run_name_connections(frozen, revision, directory, provider, model, effort, workers, *, assigned=None,
+                               index_class=NameIndex, investigate_batch=investigate, tools_class=NameTools,
+                               declaration_edges=False, subjects=SUBJECTS):
     started = time.monotonic()
     directory.mkdir(parents=True)
-    index = NameIndex(frozen)
+    index = index_class(frozen)
     index.by_file_facts = defaultdict(list)
     index.lines = {name: item["source"].splitlines() for name, item in index.files.items()}
     facts = {row["id"]: row for row in index.facts}
     jobs = defaultdict(list)
     for row in index.facts:
         index.by_file_facts[row["file"]].append(row)
-        if row["kind"] in SUBJECTS:
+        if row["kind"] in subjects and (assigned is None or assigned(row)):
             jobs[row["unit"]].append(row)
     write(directory, "facts.json", list(facts.values()))
     write(directory, "calls.json", list(index.calls.values()))
@@ -247,7 +259,7 @@ async def run_name_connections(frozen, revision, directory, provider, model, eff
         rows.sort(key=lambda item: (item["line"], item["col"], item["kind"]))
         for offset in range(0, len(rows), BATCH_SIZE):
             batch = rows[offset:offset + BATCH_SIZE]
-            tools = NameTools(index, facts, uid, batch)
+            tools = tools_class(index, facts, uid, batch)
             def record(**event):
                 usage.record(event)
                 log(directory, unit=uid, batch=offset // BATCH_SIZE + 1, worker=worker, **event)
@@ -255,8 +267,8 @@ async def run_name_connections(frozen, revision, directory, provider, model, eff
             error = None
             try:
                 unit = index.units[uid]
-                stop = await investigate(provider, tools, {key: unit[key] for key in ("id", "file", "scope", "kind")},
-                                         model, effort, record)
+                stop = await investigate_batch(provider, tools, {key: unit[key] for key in ("id", "file", "scope", "kind")},
+                                               model, effort, record)
             except Exception as exc:
                 error = dict(code=getattr(exc, "code", type(exc).__name__), message=str(exc)[:500])
                 stop = error["code"]
@@ -269,7 +281,7 @@ async def run_name_connections(frozen, revision, directory, provider, model, eff
     await drain_ready(workers, lambda active: (jobs, 0), execute)
     batches = [batch for uid in index.graphs for batch in outcomes.get(uid, ())]
     accepted = [item for batch in batches for item in batch["accepted"]]
-    edges = direct_relations(facts, accepted)
+    edges = direct_relations(facts, accepted, declaration_edges=declaration_edges)
     counts = Counter(item["classification"] for item in accepted)
     errors = Counter(batch["error"]["code"] for batch in batches if batch["error"])
     missing = [uid for batch in batches for uid in batch["missing"]]

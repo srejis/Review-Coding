@@ -17,7 +17,8 @@ from source_relations import parse
 METHODS = ("ai", "static-review", "names")
 
 
-async def run_ai_connections(frozen, root, revision, directory, provider, model, effort, workers):
+async def run_ai_connections(frozen, root, revision, directory, provider, model, effort, workers, *,
+                             assigned_units=None, provider_for_unit=None):
     """Execute only the existing connection phase against an isolated database."""
     started = time.monotonic()
     directory.mkdir(parents=True)
@@ -27,7 +28,8 @@ async def run_ai_connections(frozen, root, revision, directory, provider, model,
     with database(db_path) as db:
         db.execute("INSERT INTO snapshot VALUES(?,?,?)", (revision, str(root), encode(frozen)))
     checkpoints = Checkpoints(db_path, revision, profile)
-    pending = dict.fromkeys(frozen["units"])
+    pending = dict.fromkeys(frozen["units"] if assigned_units is None else assigned_units)
+    assigned_count = len(pending)
     errors = {}
     usage = ModelUsage()
 
@@ -39,7 +41,8 @@ async def run_ai_connections(frozen, root, revision, directory, provider, model,
             log(directory, worker=worker, **event)
 
         try:
-            await run_phase(provider, model, effort, db_path, revision, profile, "connection", uid,
+            unit_provider = provider if provider_for_unit is None else provider_for_unit(uid)
+            await run_phase(unit_provider, model, effort, db_path, revision, profile, "connection", uid,
                             {}, {}, {}, (), checkpoints, record, still_current=lambda: True)
         except Exception as exc:
             errors[uid] = dict(code=getattr(exc, "code", type(exc).__name__), message=str(exc)[:2000])
@@ -51,7 +54,7 @@ async def run_ai_connections(frozen, root, revision, directory, provider, model,
     write(directory, "connections.json", connections)
     write(directory, "errors.json", errors)
     summary = dict(state="partial" if errors else "completed", snapshot=revision, workers=workers, model=model,
-                   effort=effort, units=len(frozen["units"]), submitted_units=len(connections),
+                   effort=effort, units=assigned_count, submitted_units=len(connections),
                    failed_units=len(errors), unit_errors=dict(Counter(row["code"] for row in errors.values())),
                    elapsed_seconds=time.monotonic() - started, **usage.summary())
     write(directory, "summary.json", summary)

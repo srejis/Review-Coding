@@ -1,0 +1,266 @@
+{
+  "key_version": "5.0-reviewed1",
+  "version": "9",
+  "snapshot": "563d274418bc426a732e978fa156f14e237ca3cc9bbf5283dd9dfcf4f132edb8",
+  "rejected": [
+    {
+      "source": "rembg/sessions/__init__.py",
+      "target": "rembg/sessions/ben_custom.py",
+      "kind": "reference",
+      "line": 81,
+      "evidence": "The from-import binds the class BenCustomSession. The registry references that class, not the exporting module object."
+    },
+    {
+      "source": "rembg/sessions/__init__.py",
+      "target": "rembg/sessions/bria_rmbg.py",
+      "kind": "reference",
+      "line": 77,
+      "evidence": "The from-import binds the class BriaRmBgSession. The registry references that class, not the exporting module object."
+    },
+    {
+      "source": "rembg/sessions/__init__.py",
+      "target": "rembg/sessions/u2net.py",
+      "kind": "reference",
+      "line": 69,
+      "evidence": "The from-import binds the class U2netSession. The registry references that class, not the exporting module object."
+    },
+    {
+      "source": "rembg/sessions/__init__.py",
+      "target": "rembg/sessions/u2netp.py",
+      "kind": "reference",
+      "line": 73,
+      "evidence": "The from-import binds the class U2netpSession. The registry references that class, not the exporting module object."
+    },
+    {
+      "source": "rembg/sessions/u2net_human_seg.py::U2netHumanSegSession.predict",
+      "target": "rembg/sessions/u2net_human_seg.py",
+      "kind": "reference",
+      "line": 44,
+      "evidence": "This method references imported NumPy/PIL objects and local image variables; it does not load its defining module object."
+    },
+    {
+      "source": "rembg/commands/b_command.py::b_command.main",
+      "target": "rembg/commands/b_command.py::b_command",
+      "kind": "reference",
+      "line": 162,
+      "source_text": "img_bytes = await reader.readexactly(bytes_per_img)",
+      "evidence": "b_command.main reads captured bytes_per_img. It does not read the enclosing command object."
+    },
+    {
+      "source": "rembg/commands/s_command.py::s_command.CommonQueryParams",
+      "target": "rembg/sessions/__init__.py",
+      "kind": "reference",
+      "line": 116,
+      "source_text": "regex=r\"(\" + \"|\".join(sessions_names) + \")\",",
+      "evidence": "The source reads the sessions_names list imported from the registry module."
+    },
+    {
+      "source": "rembg/commands/s_command.py::s_command.CommonQueryPostParams",
+      "target": "rembg/sessions/__init__.py",
+      "kind": "reference",
+      "line": 161,
+      "source_text": "regex=r\"(\" + \"|\".join(sessions_names) + \")\",",
+      "evidence": "The method default reads the sessions_names list imported from the registry module."
+    },
+    {
+      "source": "rembg/commands/s_command.py::s_command.gr_app",
+      "target": "rembg/sessions/__init__.py",
+      "kind": "reference",
+      "line": 341,
+      "source_text": "gr.components.Dropdown(sessions_names, value=\"u2net\", label=\"Models\"),",
+      "evidence": "The widget receives the sessions_names list, not its exporting module."
+    },
+    {
+      "source": "rembg/session_factory.py::new_session",
+      "target": "rembg/sessions/__init__.py",
+      "kind": "reference",
+      "line": 33,
+      "source_text": "for sc in sessions_class:",
+      "evidence": "The loop iterates the imported sessions_class list, not the module itself."
+    },
+    {
+      "source": "rembg/sessions/birefnet_general.py::BiRefNetSessionGeneral.predict",
+      "target": "rembg/sessions/birefnet_general.py::BiRefNetSessionGeneral",
+      "kind": "reference",
+      "line": 32,
+      "source_text": "ort_outs = self.inner_session.run(",
+      "evidence": "self.inner_session is an instance attribute assigned in BaseSession.__init__. No class declaration object is read."
+    },
+    {
+      "source": "rembg/sessions/u2net_cloth_seg.py::Unet2ClothSession.predict.full_cloth",
+      "target": "rembg/sessions/u2net_cloth_seg.py",
+      "kind": "reference",
+      "line": 107,
+      "source_text": "mask3.putpalette(palette3)",
+      "evidence": "The nested function consumes the module-owned palette3 list. The node pair already has its data edge. The module object is never read at this site."
+    },
+    {
+      "source": "rembg/bg.py",
+      "target": "rembg/bg.py",
+      "kind": "reference",
+      "line": 32,
+      "source_text": "from .sessions.base import BaseSession",
+      "evidence": "The import binds the class defined in sessions.base. No reference to the importing module object occurs here."
+    },
+    {
+      "source": "rembg/session_factory.py::new_session",
+      "target": "rembg/session_factory.py::new_session",
+      "kind": "condition",
+      "line": 38,
+      "source_text": "if session_class is None:",
+      "evidence": "The test consumes a value from the current invocation's own local variable. No distinct source node controls the test here."
+    },
+    {
+      "source": "rembg/sessions/__init__.py",
+      "target": "rembg/sessions/__init__.py",
+      "kind": "state",
+      "line": 85,
+      "source_text": "sessions_names = list(sessions.keys())",
+      "evidence": "The module initializes its local list by reading the keys of its own registry. This does not mutate another node's storage."
+    },
+    {
+      "source": "rembg.py",
+      "target": "rembg.py",
+      "kind": "condition",
+      "line": 3,
+      "source_text": "if __name__ == \"__main__\":",
+      "evidence": "The module entry guard reads interpreter-provided __name__. No separate edge to the containing structural node is evidenced."
+    },
+    {
+      "source": "rembg/bg.py::download_models",
+      "target": "rembg/bg.py::download_models",
+      "kind": "condition",
+      "line": 209,
+      "source_text": "if len(models) == 0:",
+      "evidence": "The length test reads the current invocation parameter models. No separate edge to the containing structural node is evidenced."
+    },
+    {
+      "source": "rembg/commands/p_command.py::p_command.EventHandler.on_any_event",
+      "target": "rembg/commands/p_command.py::p_command.EventHandler.on_any_event",
+      "kind": "condition",
+      "line": 201,
+      "source_text": "if (",
+      "evidence": "The guard reads event fields, path operations and the handler local context. No separate edge to the containing structural node is evidenced."
+    },
+    {
+      "source": "rembg/commands/s_command.py::s_command._validate_url",
+      "target": "rembg/commands/s_command.py::s_command._validate_url",
+      "kind": "condition",
+      "line": 263,
+      "source_text": "if parsed.scheme not in (\"http\", \"https\"):",
+      "evidence": "The test compares a field of the local parsed result. No separate edge to the containing structural node is evidenced."
+    },
+    {
+      "source": "rembg/commands/s_command.py::s_command.im_without_bg",
+      "target": "rembg/commands/s_command.py::s_command.im_without_bg",
+      "kind": "condition",
+      "line": 211,
+      "source_text": "if session is None:",
+      "evidence": "The code checks the retrieved session; the cache and its proven nonlocal dependencies are accounted for independently. No separate edge to the containing structural node is evidenced."
+    },
+    {
+      "source": "rembg/session_factory.py::new_session",
+      "target": "rembg/session_factory.py::new_session",
+      "kind": "data",
+      "line": 44,
+      "source_text": "threads = int(os.environ[\"OMP_NUM_THREADS\"])",
+      "evidence": "The environment is external and the computed integer is a local temporary. No separate edge to the containing structural node is evidenced."
+    },
+    {
+      "source": "rembg/sessions/base.py::BaseSession.__init__",
+      "target": "rembg/sessions/base.py::BaseSession.__init__",
+      "kind": "condition",
+      "line": 17,
+      "source_text": "if \"providers\" in kwargs and isinstance(kwargs[\"providers\"], list):",
+      "evidence": "The branch reads kwargs of this invocation. No separate edge to the containing structural node is evidenced."
+    },
+    {
+      "source": "rembg/sessions/birefnet_portrait.py::BiRefNetSessionPortrait.download_models",
+      "target": "rembg/sessions/birefnet_portrait.py::BiRefNetSessionPortrait.download_models",
+      "kind": "condition",
+      "line": 30,
+      "source_text": "if cls.checksum_disabled(*args, **kwargs)",
+      "evidence": "The test consumes the result of the bound checksum_disabled call, already attributed to its method implementation. No separate edge to the containing structural node is evidenced."
+    },
+    {
+      "source": "rembg/sessions/dis_custom.py::DisCustomSession.download_models",
+      "target": "rembg/sessions/dis_custom.py::DisCustomSession.download_models",
+      "kind": "condition",
+      "line": 74,
+      "source_text": "if model_path is None:",
+      "evidence": "The branch checks a local value derived from the incoming kwargs. No separate edge to the containing structural node is evidenced."
+    },
+    {
+      "source": "rembg/sessions/sam.py::warp_affine",
+      "target": "rembg/sessions/sam.py::warp_affine",
+      "kind": "condition",
+      "line": 51,
+      "source_text": "if image.ndim == 2:",
+      "evidence": "The test examines the incoming image dimensions. No separate edge to the containing structural node is evidenced."
+    },
+    {
+      "source": "rembg/sessions/u2net_cloth_seg.py::Unet2ClothSession.predict",
+      "target": "rembg/sessions/u2net_cloth_seg.py::Unet2ClothSession.predict",
+      "kind": "condition",
+      "line": 111,
+      "source_text": "if cloth_category == \"upper\":",
+      "evidence": "The branch reads the local category extracted from kwargs. No separate edge to the containing structural node is evidenced."
+    },
+    {
+      "source": "tests/test_remove.py::test_remove",
+      "target": "tests/test_remove.py::test_remove",
+      "kind": "condition",
+      "line": 62,
+      "source_text": "if actual_hash != expected_hash:",
+      "evidence": "The comparison uses the current invocation checksum values. No separate edge to the containing structural node is evidenced."
+    },
+    {
+      "source": "rembg/sessions/silueta.py::SiluetaSession.predict",
+      "target": "rembg/sessions/base.py::BaseSession.normalize",
+      "kind": "data",
+      "line": 31,
+      "source_text": "self.normalize(",
+      "evidence": "This expression invokes the inherited normalize method and passes the return value directly to the external inference session. The same use already has its call edge. It does not read a separate non-callable binding owned by normalize."
+    },
+    {
+      "source": "rembg/sessions/u2net.py::U2netSession.predict",
+      "target": "rembg/sessions/base.py::BaseSession.normalize",
+      "kind": "data",
+      "line": 31,
+      "source_text": "self.normalize(",
+      "evidence": "This expression invokes the inherited normalize method and passes the return value directly to the external inference session. The same use already has its call edge. It does not read a separate non-callable binding owned by normalize."
+    },
+    {
+      "source": "rembg/sessions/u2net_custom.py::U2netCustomSession.predict",
+      "target": "rembg/sessions/base.py::BaseSession.normalize",
+      "kind": "data",
+      "line": 49,
+      "source_text": "self.normalize(",
+      "evidence": "This expression invokes the inherited normalize method and passes the return value directly to the external inference session. The same use already has its call edge. It does not read a separate non-callable binding owned by normalize."
+    },
+    {
+      "source": "rembg/sessions/dis_anime.py::DisSession.download_models",
+      "target": "rembg/sessions/dis_anime.py::DisSession",
+      "kind": "reference",
+      "line": 59,
+      "source_text": "fname = f\"{cls.name(*args, **kwargs)}.onnx\"",
+      "evidence": "The classmethod uses its implicit cls receiver to invoke methods; their call edges already account for this use. The declaration object of DisSession is not separately loaded."
+    },
+    {
+      "source": "rembg/commands/s_command.py",
+      "target": "rembg/commands/s_command.py::s_command",
+      "kind": "reference",
+      "line": 25,
+      "source_text": "@click.command(  # type: ignore",
+      "evidence": "The module defines a decorated command, recorded as containment. The decorator expression never reads s_command as a named structural declaration."
+    },
+    {
+      "source": "rembg/sessions/u2net_human_seg.py::U2netHumanSegSession.download_models",
+      "target": "rembg/sessions/u2net_human_seg.py::U2netHumanSegSession.name",
+      "kind": "reference",
+      "line": 61,
+      "source_text": "fname = f\"{cls.name(*args, **kwargs)}.onnx\"",
+      "evidence": "The expression invokes the bound name method, recorded as a call. There is no separate use of the method object as a value."
+    }
+  ]
+}

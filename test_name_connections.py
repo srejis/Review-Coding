@@ -3,10 +3,13 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+import zipfile
 
 from connection_compare import compare_connections, compare_predictions, compile_oracle
 from connection_flow import ReachingDefinitions
 from connection_run import write
+from experiments.method_names import DependencyIndex, RoleIndex, StructuralTools
+from experiments.name_ledger import check_decisions, forwarded_argument_paths, inventory, review_tool, wrapper_boundaries
 from name_connections import NameIndex, NameTools, direct_relations
 from source import snapshot
 from test_dependencies import ScriptedProvider
@@ -57,6 +60,98 @@ class NameConnectionTests(unittest.TestCase):
         outer = self.fact("sample.py.indirect", "call", "factory()")
         self.assertEqual(inner["line"], outer["line"])
         self.assertNotEqual(inner["site"], outer["site"])
+
+    def test_callee_and_stored_callable_have_distinct_roles(self):
+        root = self.directory / "role_fixture"
+        root.mkdir()
+        (root / "example.py").write_text(
+            "class Base: pass\nclass Child(Base): pass\ndef factory(): pass\n"
+            "def run():\n    result = factory()\n    return factory\n", encoding="utf-8")
+        _, frozen = snapshot(root, self.directory / "output")
+        index = RoleIndex(frozen)
+        roles = [(r["name"], r["line"], r["kind"]) for r in index.facts]
+        self.assertIn(("Base", 2, "operand_reference"), roles)
+        self.assertIn(("factory", 5, "operand_reference"), roles)
+        self.assertIn(("factory", 6, "reference"), roles)
+        self.assertIn(("factory", 5, "call"), roles)
+
+    def test_assignment_owner_is_insufficient_evidence_of_a_function_reference(self):
+        reference = self.fact("sample.py.stored_only", "reference", "step")
+        other = self.fact("sample.py.entry", "call", "dispatch")
+        tools = StructuralTools(self.index, self.facts, reference["unit"], [reference])
+        tools.observed.add(other["id"])
+        finding = dict(ids=[reference["id"]], classification="related", target=other["unit"],
+                       certainty="confirmed", evidence=[other["id"]], condition="", reason="Binding source.")
+        self.assertEqual(tools.submit([finding])["covered"], 0)
+
+    def test_structural_origins_preserve_guard_write_and_value_use(self):
+        root = self.directory / "binding_fixture"
+        root.mkdir()
+        (root / "bindings.py").write_text(
+            "def outer(flag, result):\n    def inner():\n        nonlocal result\n"
+            "        if flag:\n            result = 2\n        return result\n    return inner\n",
+            encoding="utf-8")
+        _, frozen = snapshot(root, self.directory / "output")
+        index = DependencyIndex(frozen)
+        proposals = {(r["kind"], r["line"], index.units[r["proposal"]]["name"])
+                     for r in index.facts if "proposal" in r}
+        for kind, line in [("condition_origin", 4), ("state_origin", 5), ("data_origin", 6)]:
+            self.assertIn((kind, line, "outer"), proposals)
+
+    def test_grouped_review_keeps_distinct_source_ranges_and_requires_full_decisions(self):
+        root = self.directory / "repeat_fixture"
+        root.mkdir()
+        (root / "source.py").write_text("def run():\n    len([])\n    len(())\n", encoding="utf-8")
+        _, frozen = snapshot(root, self.directory / "output")
+        index = NameIndex(frozen)
+        rows = {row["id"]: row for row in ReachingDefinitions(index).results()}
+        paper = dict(kinds=["call"], questions=[
+            dict(id="all", path="source.py", line=1, end_line=3),
+            dict(id="first", path="source.py", line=2, end_line=2)])
+        bundles, _, _ = inventory(index, index, rows, [], paper)
+        calls = [p for groups in bundles.values() for p in groups.values()]
+        self.assertEqual({tuple(p["questions"]) for p in calls}, {("all", "first"), ("all",)})
+        proposals = {"a": calls[0], "b": calls[1]}
+        with self.assertRaises(ValueError):
+            check_decisions(dict(decisions=[dict(id="a", verdict="external")]), proposals)
+
+    def test_empty_inventory_and_external_returned_wrapper(self):
+        self.assertEqual(review_tool({})["parameters"]["required"], ["additional"])
+        self.assertEqual(check_decisions({"additional": []}, {}), {})
+        root = self.directory / "wrapper_fixture"
+        root.mkdir()
+        (root / "example.py").write_text(
+            "from worker import background\ndef callback(): pass\n"
+            "def entry():\n    return background(callback)()\n",
+            encoding="utf-8")
+        _, frozen = snapshot(root, self.directory / "output")
+        index = NameIndex(frozen)
+        entry = next(uid for uid, u in index.units.items() if u["name"] == "entry")
+        boundaries = wrapper_boundaries(index, {"worker.background": {"source": "worker.py", "line": 10}})
+        self.assertIn((4, "example.py::callback"), boundaries[entry])
+
+    def test_forwarded_argument_retains_actual_callers_type(self):
+        root = self.directory / "forwarding"
+        root.mkdir()
+        (root / "sample.py").write_text(
+            "from worker import background\n"
+            "class Form: pass\nclass Upload: pass\n"
+            "def consume(payload: Form): return payload.value\n"
+            "def submit(body: Upload):\n    return background(consume)(body)\n",
+            encoding="utf-8")
+        _, frozen = snapshot(root, self.directory / "output")
+        index = NameIndex(frozen)
+        with zipfile.ZipFile(self.directory / "worker.whl", "w") as archive:
+            archive.writestr("worker.py", "def background(fn):\n    return lambda *a: fn(*a)\n")
+        contract = dict(source="worker.py", line=1, url="https://example.invalid/worker.whl")
+        boundaries = wrapper_boundaries(index, {"worker.background": contract})
+        paths = forwarded_argument_paths(index, boundaries, self.directory)
+        by_name = {u["name"]: uid for uid, u in index.units.items()}
+        actual, = paths[by_name["consume"], by_name["Upload"]]
+        self.assertEqual((actual["formal"], actual["actual"], actual["invocation_line"]),
+                         ("payload", "body", 6))
+        self.assertEqual(actual["forwarding_body"][-1], "    return lambda *a: fn(*a)")
+        self.assertNotIn((by_name["consume"], by_name["Form"]), paths)
 
     def test_score_conditional_target_and_external_boundary(self):
         directory = self.directory / "static-review"
