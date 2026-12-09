@@ -26,6 +26,8 @@ export type Account = { auth: string; problem?: string; active?: string; efforts
   accounts: {id: string; label: string}[]; models: { id: string; name: string }[] }
 export type Run = { state: string; error?: string; remaining?: number }
 export type ActiveRun = Run & {revision:string; model:string; effort:string;
+  workers:number; queued:number; waiting:number;
+  active_workers:{worker:number; unit:string; name?:string; phase:'connection'|'semantic'; attempt?:number|null}[];
   current_unit:string|null; current_name?:string; phase:string|null; submitted:number; left:number;
   attempt?:number; profile?:string}
 export type Project = { id: string; root: string }

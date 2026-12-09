@@ -8,6 +8,7 @@ import ThemePicker from './ThemePicker'
 export default function Settings() {
   const [tab,setTab]=useState<'general'|'model'|'theme'>('general')
   const [value,setValue]=useState(defaults)
+  const [workerInput,setWorkerInput]=useState(String(defaults.workers))
   const [account,setAccount]=useState<Account>()
   const [accountChoice,setAccountChoice]=useState('')
   const [error,setError]=useState('')
@@ -20,15 +21,20 @@ export default function Settings() {
     const refresh=()=>request<Account>('/api/account').then(data=>{
       setAccount(data);setAccountChoice(data.active || '')
     }).catch(error=>setError(error.message))
-    readPreferences().then(value=>{setValue(value);setLoaded(true)}).catch(error=>setError(String(error)))
+    readPreferences().then(value=>{
+      setValue(value);setWorkerInput(String(value.workers));setLoaded(true)
+    }).catch(error=>setError(String(error)))
     void refresh()
     window.addEventListener('focus',refresh)
     return ()=>window.removeEventListener('focus',refresh)
   },[])
 
+  const workers=Number(workerInput)
+  const validWorkers=Number.isInteger(workers) && workers>0
+
   async function save() {
     setBusy(true);setError('');setSaved(false)
-    try { await savePreferences(value);setSaved(true) }
+    try { await savePreferences({...value,workers});setSaved(true) }
     catch (error) {setError(String(error))}
     finally {setBusy(false)}
   }
@@ -61,6 +67,9 @@ export default function Settings() {
       <label className="check-field"><input type="checkbox" checked={value.compactExplorer}
         onChange={event=>{setValue({...value,compactExplorer:event.target.checked});setSaved(false)}}/>
         파일 탐색기 줄 간격 줄이기</label>
+      <label>동시 실행 에이전트 수<input type="number" min="1" step="1" required value={workerInput}
+        aria-invalid={!validWorkers} onChange={event=>{setWorkerInput(event.target.value);setSaved(false)}}/></label>
+      {!validWorkers && <p role="alert">1 이상의 정수를 입력하세요.</p>}
       <h2>ChatGPT 계정</h2>
       <p>{account?.auth==='chatgpt_plan_oauth'?'구독 사용 권한 연결됨':'계정 연결이 필요합니다.'}</p>
       {!!account?.accounts.length && <select aria-label="ChatGPT 계정" value={accountChoice}
@@ -86,7 +95,7 @@ export default function Settings() {
     </section>}
     {error && <p role="alert" className="detail-notice">{error}</p>}
     <footer className="detail-footer">
-      <button className="primary" disabled={busy || !loaded} onClick={()=>save()}>설정 저장</button>
+      <button className="primary" disabled={busy || !loaded || !validWorkers} onClick={()=>save()}>설정 저장</button>
       {saved && <span role="status"> 저장했습니다.</span>}
     </footer>
   </main>

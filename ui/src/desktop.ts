@@ -7,11 +7,11 @@ import type {LayoutCache} from './incrementalLayout'
 
 export type NodeIdentity = { root: string; revision: string; profile: string; unit: string }
 export type LayoutScope = {root:string; revision:string; profile:string; version:string}
-export type Preferences = {model:string; effort:string; compactExplorer:boolean; theme:Theme}
+export type Preferences = {model:string; effort:string; workers:number; compactExplorer:boolean; theme:Theme}
 export type ProjectSelection={project:string; revision?:string; profile?:string}
 export const projectSelectionKey='review-coding-project'
 export const projectChangeKey='review-coding-project-change'
-export const defaults:Preferences={model:LUNA,effort:'medium',compactExplorer:false,theme:'editorial'}
+export const defaults:Preferences={model:LUNA,effort:'medium',workers:4,compactExplorer:false,theme:'editorial'}
 const storageKey='review-coding-preferences'
 const changeEvent='review-preferences-changed'
 
@@ -77,7 +77,8 @@ export async function readPreferences():Promise<Preferences> {
 export function browserPreferences():Preferences {
   try {
     const value=JSON.parse(localStorage.getItem(storageKey) || 'null')
-    return {...defaults,...value,theme:isTheme(value?.theme)?value.theme:defaults.theme}
+    const workers=Number.isInteger(value?.workers) && value.workers>0 ? value.workers : defaults.workers
+    return {...defaults,...value,workers,theme:isTheme(value?.theme)?value.theme:defaults.theme}
   } catch {
     return defaults
   }
@@ -130,8 +131,9 @@ export async function openProgress(revision:string,profile?:string,unit?:string)
 }
 
 export async function startAnalysis(revision:string, unit?:string, previous?:string) {
-  const {model,effort}=previous ? JSON.parse(previous) as Preferences : await readPreferences()
-  const run=await request<Run>('/api/analyze',{revision,unit,model,effort,previous})
+  const preferences=await readPreferences()
+  const {model,effort}=previous ? JSON.parse(previous) as Preferences : preferences
+  const run=await request<Run>('/api/analyze',{revision,unit,model,effort,workers:preferences.workers,previous})
   signalProjectChange()
   return run
 }

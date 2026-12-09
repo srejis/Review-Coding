@@ -5,9 +5,10 @@ import time
 import httpx
 
 from chatgpt_auth import ServiceError
-from dependency_scheduler import next_action, next_repair, repair_reasons
-from dependency_store import Checkpoints, ENGINE, TERMINAL, FAILURES
+from dependency_scheduler import next_repair, ready_actions, repair_reasons
+from dependency_store import Checkpoints, ENGINE, TERMINAL, FAILURES, ancestors
 from mcp_tools import AnalysisTools, PHASE_TOOLS, TOOLS
+from ready_queue import DEFAULT_WORKERS, ModelUsage, drain_ready, worker_count
 from responses import DEFAULT_EFFORT, DEFAULT_MODEL
 from source import VERSION, analysis_lock, database, digest, encode, load_snapshot, split_blocks
 from source_relations import SourceRelations
@@ -116,19 +117,23 @@ def verify_model(models, model, effort):
 
 
 async def analyze(provider, db_path, revision, model=DEFAULT_MODEL, effort=DEFAULT_EFFORT,
-                  limit=12, seconds=300, only=None, full=False, recover=False, previous=None):
+                  limit=12, seconds=300, only=None, full=False, recover=False, previous=None, *,
+                  workers=DEFAULT_WORKERS, progress=None):
+    worker_count(workers)
     with analysis_lock(db_path, revision):
         if recover:
-            return await recover_analysis(provider, db_path, revision, model, effort, only, previous)
-        return await analyze_legacy(provider, db_path, revision, model, effort, limit, seconds, only, full)
+            return await recover_analysis(provider, db_path, revision, model, effort, only, previous, workers, progress)
+        return await analyze_legacy(provider, db_path, revision, model, effort, limit, seconds, only, full, workers, progress)
 
 
-async def analyze_legacy(provider, db_path, revision, model, effort, limit, seconds, only, full):
+async def analyze_legacy(provider, db_path, revision, model, effort, limit, seconds, only, full, workers, progress):
     meta = dict(model=model, effort=effort, auth="chatgpt_plan_oauth", engine=ENGINE,
                 analyzer=VERSION, prompt_hash=digest((CONNECTION + SEMANTIC).encode()))
     profile = encode(meta)
+    usage = ModelUsage()
 
     def record(**event):
+        usage.record(event)
         with database(db_path) as db:
             db.execute("INSERT INTO event(snapshot,profile,data) VALUES(?,?,?)",
                        (revision, profile, encode(event)))
@@ -146,85 +151,89 @@ async def analyze_legacy(provider, db_path, revision, model, effort, limit, seco
         states[only] = "NEW"
     terminal = TERMINAL | FAILURES
     roots = [only] if only is not None else sorted(
-        (uid for uid in units if states.get(uid) not in terminal),
+        (uid for uid in units if full or states.get(uid) not in terminal),
         key=lambda uid: (units[uid]["file"], units[uid]["line"], uid))
     processed, phases, state = 0, 0, "finished"
     started = time.monotonic()
     signatures = set()
+    previous_waiting = {}
     phase_limit = None if full else 192
     if full:
         seconds, limit = None, None
     record(state="started", pending=len(roots), profile=meta, full=full,
            limits=dict(seconds=seconds, roots=limit, phases=phase_limit))
+
+    def ready(active):
+        nonlocal previous_waiting
+        inputs = checkpoints.read()
+        actions, waiting = ready_actions(roots if full else roots[:limit], inputs[0], inputs[2], partitions, active)
+        for uid, targets in waiting.items():
+            if targets and previous_waiting.get(uid) != targets:
+                checkpoints.state(uid, "WAITING_DEPENDENCIES", waiting=targets)
+                record(state="WAITING_DEPENDENCIES", unit=uid, waiting=targets)
+        previous_waiting = waiting
+        return {key: (action, inputs) for key, action in actions.items()}, len(waiting)
+
+    async def execute(key, work, worker):
+        nonlocal phases, processed
+        phase, uid = key
+        (path, cycle), (states, connections, deps, results) = work
+        if phase == "semantic":
+            checkpoints.state(uid, "READY_TO_SEMANTICIZE", path=path, cycle=cycle)
+            record(state="READY_TO_SEMANTICIZE", unit=uid, path=path, cycle=cycle)
+        status = "CONNECTING" if phase == "connection" else "SEMANTICIZING"
+        checkpoints.state(uid, status, path=path, cycle=cycle)
+        record(state=status, unit=uid, phase=phase, path=path, cycle=cycle, worker=worker)
+        current = phase_guard(checkpoints, uid, status, deps, results, cycle, partitions)
+        signature = encode([phase, uid, connections.get(uid),
+            [(target, states.get(target), results.get(target, {}).get("version"))
+             for target in deps.get(uid, ())], results.get(uid, {}).get("version")])
+        phase_started = time.monotonic()
+        try:
+            failed_dependencies = [target for target in deps.get(uid, ())
+                                   if states.get(target) in FAILURES]
+            if failed_dependencies:
+                checkpoints.state(uid, "BLOCKED_DEPENDENCY", failed_dependencies=failed_dependencies)
+                record(state="unit_failed", unit=uid, phase=phase, code="blocked_dependency",
+                       dependencies=failed_dependencies, error="A required dependency failed.")
+            else:
+                if full and signature in signatures:
+                    raise ServiceError("non_progress", "The same phase was scheduled again without changed inputs.")
+                signatures.add(signature)
+                completed = await run_phase(
+                    provider, model, effort, db_path, revision, profile, phase, uid,
+                    connections, deps, results, cycle, checkpoints, record, still_current=current)
+                processed += completed
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            if not full:
+                raise
+            code = getattr(exc, "code", type(exc).__name__)
+            error = str(exc)[:4000]
+            if code in {"credential_store", "account", "signed_out", "plan_permission",
+                        "session_expired", "refresh_token", "oauth_exchange", "oauth_token",
+                        "invalid_api_key", "model_not_found", "insufficient_quota"}:
+                raise
+            if code == "provider_error" and any(status in error for status in ("HTTP 401", "HTTP 403")):
+                raise
+            if current():
+                checkpoints.state(uid, "FAILED", phase=phase, code=code, error=error)
+            record(state="unit_failed", unit=uid, phase=phase, code=code, error=error,
+                   elapsed_seconds=time.monotonic()-phase_started)
+        else:
+            record(state="phase_finished", unit=uid, phase=phase,
+                   elapsed_seconds=time.monotonic()-phase_started)
+        phases += 1
+
     try:
         async with asyncio.timeout(seconds):
             verify_model(await provider.models(), model, effort)
-            for index, root in enumerate(roots if full else roots[:limit]):
-                while phase_limit is None or phases < phase_limit:
-                    states, connections, deps, results = checkpoints.read()
-                    action = next_action(root, states, deps, partitions)
-                    if action is None:
-                        break
-                    phase, uid, path, waiting, cycle = action
-                    for parent, targets in waiting.items():
-                        checkpoints.state(parent, "WAITING_DEPENDENCIES", waiting=targets, path=path)
-                        record(state="WAITING_DEPENDENCIES", unit=parent, waiting=targets, path=path)
-                    if phase == "semantic":
-                        checkpoints.state(uid, "READY_TO_SEMANTICIZE", path=path, cycle=cycle)
-                        record(state="READY_TO_SEMANTICIZE", unit=uid, path=path, cycle=cycle)
-                    status = "CONNECTING" if phase == "connection" else "SEMANTICIZING"
-                    checkpoints.state(uid, status, path=path, cycle=cycle)
-                    record(state=status, unit=uid, phase=phase, path=path, cycle=cycle)
-                    signature = encode([phase, uid, connections.get(uid),
-                        [(target, states.get(target), results.get(target, {}).get("version"))
-                         for target in deps.get(uid, ())], results.get(uid, {}).get("version")])
-                    phase_started = time.monotonic()
-                    try:
-                        failed_dependencies = [target for target in deps.get(uid, ())
-                                               if states.get(target) in FAILURES]
-                        if failed_dependencies:
-                            checkpoints.state(uid, "BLOCKED_DEPENDENCY", failed_dependencies=failed_dependencies)
-                            record(state="unit_failed", unit=uid, phase=phase, code="blocked_dependency",
-                                   dependencies=failed_dependencies, error="A required dependency failed.")
-                        else:
-                            if full and signature in signatures:
-                                raise ServiceError("non_progress", "The same phase was scheduled again without changed inputs.")
-                            signatures.add(signature)
-                            processed += await run_phase(
-                                provider, model, effort, db_path, revision, profile, phase, uid,
-                                connections, deps, results, cycle, checkpoints, record)
-                    except asyncio.CancelledError:
-                        raise
-                    except Exception as exc:
-                        if not full:
-                            raise
-                        code = getattr(exc, "code", type(exc).__name__)
-                        error = str(exc)[:4000]
-                        if code in {"credential_store", "account", "signed_out", "plan_permission",
-                                    "session_expired", "refresh_token", "oauth_exchange", "oauth_token",
-                                    "invalid_api_key", "model_not_found", "insufficient_quota"}:
-                            raise
-                        if code == "provider_error" and any(status in error for status in ("HTTP 401", "HTTP 403")):
-                            raise
-                        checkpoints.state(uid, "FAILED", phase=phase, code=code, error=error)
-                        record(state="unit_failed", unit=uid, phase=phase, code=code, error=error,
-                               elapsed_seconds=time.monotonic()-phase_started)
-                    else:
-                        record(state="phase_finished", unit=uid, phase=phase,
-                               elapsed_seconds=time.monotonic()-phase_started)
-                    phases += 1
-                if phase_limit is not None and phases >= phase_limit:
-                    state = "phase_limit"
-                    break
-                if full:
-                    states, _, _, _ = checkpoints.read()
-                    queued = set(roots[index+1:])
-                    roots.extend(uid for uid in sorted(units, key=lambda uid: (
-                        units[uid]["file"], units[uid]["line"], uid))
-                        if states.get(uid) not in terminal and uid not in queued)
-            else:
-                if limit is not None and len(roots) > limit:
-                    state = "unit_limit"
+            await drain_ready(workers, ready, execute, progress=progress, limit=phase_limit)
+            if phase_limit is not None and phases >= phase_limit:
+                state = "phase_limit"
+            elif limit is not None and len(roots) > limit:
+                state = "unit_limit"
     except TimeoutError:
         state = "time_limit"
     except asyncio.CancelledError:
@@ -241,14 +250,23 @@ async def analyze_legacy(provider, db_path, revision, model, effort, limit, seco
     if state == "finished" and (remaining or failed):
         state = "partial"
     report = dict(state=state, processed=processed, phases=phases, remaining=remaining, failed=failed,
-                  elapsed_seconds=time.monotonic()-started,
+                  elapsed_seconds=time.monotonic()-started, workers=workers,
+                  counts=quality_counts(units, states), **usage.summary(),
                   parse_errors=len(snap["issues"]), profile=meta)
     record(**report)
     return report
 
 
+def phase_guard(checkpoints, uid, status, deps, results, cycle, partitions):
+    versions = {target: results[target]["version"] for target in deps.get(uid, ())
+                if status == "SEMANTICIZING" and target in results
+                and (target not in cycle or target in partitions[uid])}
+    return lambda: checkpoints.phase_current(uid, status, versions)
+
+
 async def run_phase(provider, model, effort, path, revision, profile, phase, uid,
-                    connections, deps, results, cycle, checkpoints, record, *, repair=None, budget=None):
+                    connections, deps, results, cycle, checkpoints, record, *, repair=None, budget=None,
+                    still_current):
     current = connections.get(uid, {})
     with database(path) as db:
         _, snapshot = load_snapshot(db, revision)
@@ -273,6 +291,9 @@ async def run_phase(provider, model, effort, path, revision, profile, phase, uid
         tools = AnalysisTools(path, revision, profile, uid, phase, recover=budget is not None)
         context = dict(previous=current.get("relations", []), investigate=current.get("revisit"), **recovery)
         await analyze_unit(provider, model, effort, uid, tools, record, context, budget=budget)
+        if not still_current():
+            record(state="phase_inputs_changed", unit=uid, phase=phase)
+            return 0
         submission = dict(tools.staged, reconsidered=current.get("reconsidered", []))
         checkpoints.connect(uid, submission, tools.read_files)
         record(state="connection_saved", unit=uid, dependencies=submission["dependencies"])
@@ -308,6 +329,9 @@ async def run_phase(provider, model, effort, path, revision, profile, phase, uid
                                     for unit in [snapshot["units"][uid], *blocks]
                                     for site in unit["sites"] if site["id"] in missing]
     await analyze_unit(provider, model, effort, uid, tools, record, context, budget=budget)
+    if not still_current():
+        record(state="phase_inputs_changed", unit=uid, phase=phase)
+        return 0
     if "revisit" in tools.staged:
         target = tools.staged["revisit"]
         checkpoints.revisit(uid, target)
@@ -377,7 +401,7 @@ def invalid_repair_connections(facts, units, states, connections, results):
     return invalid
 
 
-async def recover_analysis(provider, path, revision, model, effort, only, previous):
+async def recover_analysis(provider, path, revision, model, effort, only, previous, workers, progress):
     meta, seed = recovery_profile(model, effort, previous)
     profile = encode(meta)
     checkpoints = Checkpoints(path, revision, profile)
@@ -391,28 +415,137 @@ async def recover_analysis(provider, path, revision, model, effort, only, previo
     partitions = {uid: [block["id"] for block in split_blocks(units, uid)] for uid in units}
     roots = [only] if only else sorted(units, key=lambda uid: (units[uid]["file"], units[uid]["line"], uid))
     facts = SourceRelations(units, snapshot["files"])
-    terminal = TERMINAL | FAILURES
     seen = set()
+    usage = ModelUsage()
 
     def record(**event):
+        usage.record(event)
         with database(path) as db:
             db.execute("INSERT INTO event(snapshot,profile,data) VALUES(?,?,?)", (revision, profile, encode(event)))
 
     def run_state(state, **fields):
-        data = dict(state=state, profile=meta, **fields)
+        data = dict(state=state, profile=meta, workers=workers,
+                    elapsed_seconds=time.monotonic()-started, **usage.summary(), **fields)
         with database(path) as db:
             db.execute("INSERT OR REPLACE INTO analysis_run(snapshot,profile,state,data) VALUES(?,?,?,?)",
                        (revision, profile, state, encode(data)))
         record(**data)
         return data
 
-    priority = []
-
     def schedule(retry):
         uid, phase, signature, reasons, attempt = retry
         checkpoints.queue_retry(uid, phase, signature, reasons, attempt)
         record(state="retry_queued", unit=uid, phase=phase, reasons=reasons, attempt=attempt)
-        priority.append(uid)
+
+    def ready(active):
+        while True:
+            states, connections, deps, results = checkpoints.read()
+            metadata, history = checkpoints.recovery_state()
+            work_roots = roots
+            if only is not None:
+                # A saved consumer may still be terminal during a child's durable retry.
+                reachable = dict.fromkeys(roots)
+                pending = list(roots)
+                while pending:
+                    for target in deps.get(pending.pop(), ()):
+                        if target not in reachable:
+                            reachable[target] = None
+                            pending.append(target)
+                work_roots = list(reachable)
+            actions, waiting = ready_actions(work_roots, states, deps, partitions, active)
+            if actions and not history:
+                break
+            if not actions and active:
+                break
+            invalid = invalid_repair_connections(facts, units, states, connections, results)
+            inputs = (states, connections, deps, results, metadata, history, invalid)
+            protected = set()
+            pending = [uid for _, uid in active]
+            while pending:
+                uid = pending.pop()
+                if uid not in protected:
+                    protected.add(uid)
+                    pending.extend(deps.get(uid, ()))
+
+            # Keep the existing child-before-consumer recovery rule. Independent
+            # repair roots may all reopen together.
+            repairs = {}
+            excluded = set()
+            if actions:
+                for (phase, uid), (_, cycle) in list(actions.items()):
+                    children = [target for target in deps.get(uid, ()) if target not in cycle]
+                    if phase != "semantic" or not children:
+                        continue
+                    retry = next_repair(children, *inputs)
+                    if retry:
+                        del actions[phase, uid]
+                        waiting[uid] = [retry[0]]
+                        if retry[0] not in protected:
+                            repairs[retry[0]] = retry
+            elif not active:
+                while (retry := next_repair(roots, *inputs, excluded=excluded)) is not None:
+                    repairs[retry[0]] = retry
+                    excluded.update(ancestors(deps, {retry[0]}))
+            if not repairs:
+                break
+            consumers = set().union(*(ancestors(deps, {uid}) - {uid} for uid in repairs))
+            # A cycle may contain multiple proposed repairs. Reopen one member.
+            independent = [uid for uid in repairs if uid not in consumers]
+            for uid in independent or [next(iter(repairs))]:
+                schedule(repairs[uid])
+        return {key: (action, states, connections, deps, results, metadata, history)
+                for key, action in actions.items()}, len(waiting)
+
+    async def execute(key, work, worker):
+        nonlocal phases, processed
+        phase, uid = key
+        (work_path, cycle), states, connections, deps, results, metadata, history = work
+        attempts = history.get(uid, ())
+        latest = attempts[-1] if attempts else {}
+        detail = metadata.get(uid, {})
+        repair = dict(latest, previous_error=detail.get("error"))
+        revision_signature = encode([uid, phase, connections.get(uid), latest.get("attempt"),
+                                     [(target, states.get(target), results.get(target, {}).get("version"))
+                                      for target in deps.get(uid, ())]])
+        status = "CONNECTING" if phase == "connection" else "SEMANTICIZING"
+        checkpoints.state(uid, status, path=work_path, cycle=cycle, attempt=latest.get("attempt"))
+        record(state=status, unit=uid, phase=phase, path=work_path, cycle=cycle, attempt=latest.get("attempt"), worker=worker)
+        current = phase_guard(checkpoints, uid, status, deps, results, cycle, partitions)
+        failed = [target for target in deps.get(uid, ()) if states.get(target) in FAILURES and target not in cycle]
+        if phase == "semantic" and failed:
+            checkpoints.state(uid, "BLOCKED_DEPENDENCY", failed_dependencies=failed)
+        else:
+            try:
+                if revision_signature in seen:
+                    raise ServiceError("non_progress", "Phase inputs did not change.")
+                seen.add(revision_signature)
+                with database(path) as db:
+                    counts = dict(db.execute(
+                        "SELECT json_extract(data,'$.state'),COUNT(*) FROM event WHERE snapshot=? AND profile=? "
+                        "AND json_extract(data,'$.unit')=? AND json_extract(data,'$.phase')=? GROUP BY 1",
+                        (revision, profile, uid, phase)))
+                budget = dict(requests=min(32, 80-counts.get("model_request_started", 0)),
+                              tools=min(48, 120-counts.get("tool_invoked", 0)))
+                completed = await run_phase(provider, model, effort, path, revision, profile, phase, uid,
+                                             connections, deps, results, cycle, checkpoints, record,
+                                             repair=repair if latest else None, budget=budget,
+                                             still_current=current)
+                processed += completed
+            except (ServiceError, httpx.RequestError, TimeoutError) as exc:
+                code = recovery_error(exc)
+                if code in {"credential_store", "account", "signed_out", "plan_permission", "session_expired",
+                            "refresh_token", "oauth_exchange", "oauth_token", "invalid_api_key",
+                            "model_not_found", "model_unavailable", "insufficient_quota"}:
+                    raise
+                error = str(exc)[:4000]
+                retained = results.get(uid, {}).get("status") == "partial"
+                if current():
+                    checkpoints.state(uid, "SEMANTIC_PARTIAL" if retained else "FAILED",
+                                      phase=phase, code=code, error=error)
+                record(state="unit_failed", unit=uid, phase=phase, code=code, error=error)
+                if code in {"timeout", "transient_provider", "stream_interrupted"}:
+                    await asyncio.sleep(.5)
+        phases += 1
 
     try:
         if seed:
@@ -428,87 +561,13 @@ async def recover_analysis(provider, path, revision, model, effort, only, previo
                     raise
                 record(state="catalog_retry", attempt=attempt+1, code=recovery_error(exc))
                 await asyncio.sleep(.6*(attempt+1))
-        cursor = 0
-        while True:
-            states, connections, deps, results = checkpoints.read()
-            if priority or cursor < len(roots):
-                root = priority[-1] if priority else roots[cursor]
-                action = next_action(root, states, deps, partitions)
-                if action is None:
-                    if priority:
-                        priority.pop()
-                    else:
-                        cursor += 1
-                    continue
-            else:
-                pending = next((i for i, uid in enumerate(roots) if states.get(uid) not in terminal), None)
-                if pending is not None:
-                    cursor = pending
-                    continue
-                metadata, history = checkpoints.recovery_state()
-                invalid = invalid_repair_connections(facts, units, states, connections, results)
-                retry = next_repair(roots, states, connections, deps, results, metadata, history, invalid)
-                if retry is None:
-                    break
-                schedule(retry)
-                continue
-
-            phase, uid, work_path, waiting, cycle = action
-            metadata, history = checkpoints.recovery_state()
-            if phase == "semantic" and history and deps.get(uid):
-                children = [target for target in deps[uid] if target not in cycle and target not in priority]
-                invalid = invalid_repair_connections(facts, units, states, connections, results)
-                child = next_repair(children, states, connections, deps, results, metadata, history, invalid)
-                if child is not None:
-                    schedule(child)
-                    continue
-            attempts = history.get(uid, ())
-            latest = attempts[-1] if attempts else {}
-            detail = metadata.get(uid, {})
-            repair = dict(latest, previous_error=detail.get("error"))
-            revision_signature = encode([uid, phase, connections.get(uid), latest.get("attempt"),
-                                         [(target, states.get(target), results.get(target, {}).get("version"))
-                                          for target in deps.get(uid, ())]])
-            status = "CONNECTING" if phase == "connection" else "SEMANTICIZING"
-            checkpoints.state(uid, status, path=work_path, cycle=cycle, attempt=latest.get("attempt"))
-            record(state=status, unit=uid, phase=phase, path=work_path, cycle=cycle, attempt=latest.get("attempt"))
-            failed = [target for target in deps.get(uid, ()) if states.get(target) in FAILURES and target not in cycle]
-            if phase == "semantic" and failed:
-                checkpoints.state(uid, "BLOCKED_DEPENDENCY", failed_dependencies=failed)
-            else:
-                try:
-                    if revision_signature in seen:
-                        raise ServiceError("non_progress", "Phase inputs did not change.")
-                    seen.add(revision_signature)
-                    with database(path) as db:
-                        counts = dict(db.execute(
-                            "SELECT json_extract(data,'$.state'),COUNT(*) FROM event WHERE snapshot=? AND profile=? "
-                            "AND json_extract(data,'$.unit')=? AND json_extract(data,'$.phase')=? GROUP BY 1",
-                            (revision, profile, uid, phase)))
-                    budget = dict(requests=min(32, 80-counts.get("model_request_started", 0)),
-                                  tools=min(48, 120-counts.get("tool_invoked", 0)))
-                    processed += await run_phase(provider, model, effort, path, revision, profile, phase, uid,
-                                                 connections, deps, results, cycle, checkpoints, record,
-                                                 repair=repair if latest else None, budget=budget)
-                except (ServiceError, httpx.RequestError, TimeoutError) as exc:
-                    code = recovery_error(exc)
-                    if code in {"credential_store", "account", "signed_out", "plan_permission", "session_expired",
-                                "refresh_token", "oauth_exchange", "oauth_token", "invalid_api_key",
-                                "model_not_found", "model_unavailable", "insufficient_quota"}:
-                        raise
-                    error = str(exc)[:4000]
-                    retained = results.get(uid, {}).get("status") == "partial"
-                    checkpoints.state(uid, "SEMANTIC_PARTIAL" if retained else "FAILED",
-                                      phase=phase, code=code, error=error)
-                    record(state="unit_failed", unit=uid, phase=phase, code=code, error=error)
-                    if code in {"timeout", "transient_provider", "stream_interrupted"}:
-                        await asyncio.sleep(.5)
-            phases += 1
+        await drain_ready(workers, ready, execute, progress=progress)
+        states, _, _, _ = checkpoints.read()
+        _, history = checkpoints.recovery_state()
         counts = quality_counts(units, states)
         state = "finished" if counts["complete"] == counts["total"] and not snapshot["issues"] else "partial"
         return run_state(state, processed=processed, phases=phases, counts=counts,
-                         retries=sum(map(len, history.values())), parse_errors=len(snapshot["issues"]),
-                         elapsed_seconds=time.monotonic()-started)
+                         retries=sum(map(len, history.values())), parse_errors=len(snapshot["issues"]))
     except asyncio.CancelledError:
         run_state("cancelled", processed=processed, phases=phases, only=only)
         raise

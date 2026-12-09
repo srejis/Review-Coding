@@ -7,6 +7,7 @@ import time
 from connection_flow import ReachingDefinitions
 from connection_index import ConnectionIndex
 from connection_tools import CONNECTION_TOOLS, ConnectionTools, public_relations
+from ready_queue import DEFAULT_WORKERS, ModelUsage, drain_ready, worker_count
 from source import encode, snapshot
 
 
@@ -62,16 +63,25 @@ def compact(row, units):
                 paths=paths[:4], limits=row["limits"])
 
 
-async def investigate(provider, directory, model, effort, tools, sites, metrics):
+async def investigate(provider, directory, model, effort, tools, sites, metrics, usage):
     messages = [{"role": "user", "content": encode([compact(tools.rows[site], tools.units) for site in sites])}]
     for request in range(REQUESTS_PER_BATCH):
         definitions = {key: value for key, value in CONNECTION_TOOLS.items()
                        if request + 1 < REQUESTS_PER_BATCH or key == "submit_relations"}
         wire = [dict(type="function", name=name, description=spec["description"],
                      parameters=spec["inputSchema"], strict=False) for name, spec in definitions.items()]
-        metrics["model_requests"] += 1
+        usage.record(dict(state="model_request_started"))
         log(directory, event="model_request", batch_first_site=sites[0], request=request + 1)
-        reply = await asyncio.wait_for(provider.generate(model, effort, INSTRUCTIONS, messages, wire), timeout=150)
+        try:
+            reply = await asyncio.wait_for(provider.generate(model, effort, INSTRUCTIONS, messages, wire), timeout=150)
+        except (Exception, asyncio.CancelledError) as exc:
+            event = dict(state="model_request_failed", code=getattr(exc, "code", type(exc).__name__))
+            usage.record(event)
+            log(directory, event=event["state"], batch_first_site=sites[0], request=request + 1, code=event["code"])
+            raise
+        event = dict(state="response_completed", usage=reply.get("usage"))
+        usage.record(event)
+        log(directory, event=event["state"], batch_first_site=sites[0], request=request + 1, usage=event["usage"])
         for item in reply.get("output", []):
             if item.get("type") == "reasoning" and item.get("encrypted_content"):
                 messages.append(item)
@@ -93,7 +103,8 @@ async def investigate(provider, directory, model, effort, tools, sites, metrics)
             break
 
 
-async def run_connections(root, directory, model, effort, create_provider=None):
+async def run_connections(root, directory, model, effort, create_provider=None, *, workers=DEFAULT_WORKERS):
+    worker_count(workers)
     started = time.monotonic()
     directory = directory.resolve()
     root = root.resolve(strict=True)
@@ -112,7 +123,8 @@ async def run_connections(root, directory, model, effort, create_provider=None):
     write(directory, "static-relations.json", public_relations(index, static_decisions, calls))
     static_seconds = round(time.monotonic() - static_started, 3)
 
-    metrics = dict(model_requests=0, tool_calls=Counter())
+    metrics = dict(tool_calls=Counter())
+    usage = ModelUsage()
     decisions, rejections, missing = [], [], []
     state = "static_only" if create_provider is None else "completed"
     failure = None
@@ -122,13 +134,25 @@ async def run_connections(root, directory, model, effort, create_provider=None):
         try:
             provider = await create_provider()
             async with provider.client:
-                for start in range(0, len(rows), BATCH_SIZE):
-                    sites = [row["id"] for row in rows[start:start+BATCH_SIZE]]
+                batches = {start: [row["id"] for row in rows[start:start+BATCH_SIZE]]
+                           for start in range(0, len(rows), BATCH_SIZE)}
+                outcomes = {}
+
+                async def execute(batch, sites, worker):
+                    del batches[batch]
                     tools = ConnectionTools(index, calls, sites)
                     attempted.update(sites)
+                    log(directory, event="batch_started", batch=batch // BATCH_SIZE + 1, worker=worker)
                     try:
-                        await investigate(provider, directory, model, effort, tools, sites, metrics)
+                        await investigate(provider, directory, model, effort, tools, sites, metrics, usage)
                     finally:
+                        outcomes[batch] = tools
+                        log(directory, event="batch_finished", batch=batch // BATCH_SIZE + 1, worker=worker)
+
+                try:
+                    await drain_ready(workers, lambda active: (batches, 0), execute)
+                finally:
+                    for _, tools in sorted(outcomes.items()):
                         decisions.extend(edge for edges in tools.edges.values() for edge in edges)
                         rejections.extend(tools.rejections)
                         missing.extend(tools.omissions())
@@ -163,7 +187,8 @@ async def run_connections(root, directory, model, effort, create_provider=None):
                   reasons=dict(frequencies.most_common(20)), issues=frozen["issues"],
                   model=model if create_provider is not None else None,
                   effort=effort if create_provider is not None else None,
-                  failure=failure, **metrics, total_tool_calls=sum(metrics["tool_calls"].values()),
+                  failure=failure, workers=workers, **usage.summary(), **metrics,
+                  total_tool_calls=sum(metrics["tool_calls"].values()),
                   static_seconds=static_seconds, agent_seconds=round(time.monotonic() - agent_started, 3),
                   elapsed_seconds=round(time.monotonic() - started, 3), scope=SCOPE)
     write(directory, "summary.json", result)

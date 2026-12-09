@@ -70,9 +70,15 @@ REVIEW_CODING_TEST_LAYOUT=isolated를 추가로 지정합니다.
 .\.venv\Scripts\python.exe -B main.py status
 .\.venv\Scripts\python.exe -B main.py register .\check_cases
 .\.venv\Scripts\python.exe -B main.py analyze SNAPSHOT --limit 2
+.\.venv\Scripts\python.exe -B main.py analyze SNAPSHOT --recover --workers 4
 .\.venv\Scripts\python.exe -B main.py export SNAPSHOT
 .\.venv\Scripts\python.exe -B -m unittest discover -v
 ~~~
+
+동시 실행 에이전트 수의 기본값은 4개입니다. 설정 창이나 CLI의 `--workers`로
+변경할 수 있으며, `--workers 1`은 순차 실행합니다. 에이전트 수를 바꿔도 같은 분석
+프로필의 유효한 결과를 재사용합니다. 진행 창에는 실행 중인 작업, 큐에 등록된 작업,
+선행 결과를 기다리는 작업의 수가 표시됩니다.
 
 자기 분석은 동일한 절차로 register . 을 실행합니다. --unit으로 특정 단위만 선택할 수
 있습니다. 전체 배치는 기본 12개 단위·300초로 실행하고, 같은 스냅샷·모델·추론·프롬프트
@@ -130,7 +136,7 @@ JSON에는 단계별 Trace, 대기 경로, 하위 의미 버전, 미해결 경�
 연결만 조사합니다. `--static-only`를 붙이면 모델 요청 없이 정적 결과를 저장합니다.
 
 ~~~powershell
-.\.venv\Scripts\python.exe -B main.py connections .\check_cases --output D:/review-experiments/check-cases-connections
+.\.venv\Scripts\python.exe -B main.py connections .\check_cases --output D:/review-experiments/check-cases-connections --workers 4
 .\.venv\Scripts\python.exe -B main.py connections D:/project/09_The_Code/04_org_proto/97_rembg --output D:/review-experiments/rembg-static --static-only
 ~~~
 

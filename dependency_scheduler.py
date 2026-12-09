@@ -31,7 +31,7 @@ def repair_reasons(uid, saved, metadata, invalid_evidence=False):
     return reasons
 
 
-def next_repair(roots, states, connections, deps, results, metadata, history, invalid_evidence):
+def next_repair(roots, states, connections, deps, results, metadata, history, invalid_evidence, excluded=()):
     """Pick a bounded retry, visiting dependent inputs before their consumers."""
     stack, visited = [(uid, False) for uid in reversed(roots)], set()
     while stack:
@@ -45,7 +45,7 @@ def next_repair(roots, states, connections, deps, results, metadata, history, in
             continue
         state, saved = states.get(uid), results.get(uid, {})
         attempts = history.get(uid, ())
-        if len(attempts) >= RETRY_LIMIT or state not in {"SEMANTIC_PARTIAL", *FAILURES}:
+        if uid in excluded or len(attempts) >= RETRY_LIMIT or state not in {"SEMANTIC_PARTIAL", *FAILURES}:
             continue
         meta = metadata.get(uid, {})
         reasons = repair_reasons(uid, saved, meta, uid in invalid_evidence)
@@ -117,39 +117,55 @@ def components(graph):
 
 def next_action(root, states, deps, partitions=None):
     """Return one phase, its dependency path, waiting frames, and SCC members."""
+    ready, waiting = ready_actions([root], states, deps, partitions)
+    if ready:
+        (phase, uid), (path, cycle) = next(iter(ready.items()))
+        return phase, uid, path, waiting, cycle
+    return None
+
+
+def ready_actions(roots, states, deps, partitions=None, active=()):
+    """Find every runnable phase in the graph reachable from these roots."""
     partitions = partitions or {}
     terminal = TERMINAL | FAILURES
     groups = components(deps)
-    stack = [(root, (root,), False)]
-    seen, waiting = set(), {}
+    busy = {uid for _, uid in active}
+    stack = [(root, (root,)) for root in reversed(roots)]
+    seen, ready, waiting = set(), {}, {}
     while stack:
-        uid, path, after_children = stack.pop()
+        uid, path = stack.pop()
         group = groups.get(uid, (uid,))
-        cycle = group if len(group) > 1 or uid in deps.get(uid, ()) else ()
-        ordered = (uid, *(member for member in group if member != uid))
-        if after_children:
-            # A block may call its owning function recursively. Compose the parent
-            # after the blocks even when they share a runtime dependency SCC.
-            for member in sorted(ordered, key=lambda member: bool(partitions.get(member))):
-                if states.get(member) not in terminal:
-                    return "semantic", member, path if member == uid else (*path, member), waiting, cycle
-            continue
         if group in seen:
             continue
         seen.add(group)
-        if all(states.get(member) in terminal for member in group):
-            continue
+        cycle = group if len(group) > 1 or uid in deps.get(uid, ()) else ()
+        ordered = [member for member in (uid, *(m for m in group if m != uid))
+                   if states.get(member) not in terminal or member in busy]
+        missing = {member for member in ordered if member not in deps or
+                   states.get(member) in {"NEW", "CONNECTING"}}
+        children = []
+        blockers = {}
         for member in ordered:
-            if member not in deps or states.get(member) in {"NEW", "CONNECTING"}:
-                return "connection", member, path if member == uid else (*path, member), waiting, cycle
-        children = {}
-        for member in ordered:
-            for target in deps[member]:
-                if target not in group and states.get(target) not in terminal:
-                    children.setdefault(target, member)
-                    waiting.setdefault(member, []).append(target)
-        stack.append((uid, path, True))
-        for child, member in reversed(list(children.items())):
-            prefix = path if member == uid else (*path, member)
-            stack.append((child, (*prefix, child), False))
-    return None
+            member_path = path if member == uid else (*path, member)
+            if member in missing:
+                waiting[member] = []  # Meaning is waiting for this unit's connection result.
+                if member not in busy:
+                    ready["connection", member] = member_path, cycle
+                continue
+            children.extend((target, (*member_path, target)) for target in deps[member]
+                            if target not in group and (states.get(target) not in terminal or target in busy))
+            blockers[member] = [target for target in deps[member]
+                                if (target not in group or target in partitions.get(member, ()))
+                                and (states.get(target) not in terminal or target in busy)]
+        stack.extend(reversed(children))
+        # Preserve the SCC boundary and compose structural parents after their blocks.
+        semantic = [member for member in ordered if member not in missing and member not in busy]
+        available = [member for member in semantic if not blockers[member]]
+        can_start = available if not (missing or children or busy.intersection(group)) else []
+        if can_start:
+            member = min(can_start, key=lambda item: bool(partitions.get(item)))
+            ready["semantic", member] = (path if member == uid else (*path, member)), cycle
+        for member in semantic:
+            if ("semantic", member) not in ready:
+                waiting[member] = blockers[member] or sorted((missing | busy.intersection(group)) - {member})
+    return ready, waiting

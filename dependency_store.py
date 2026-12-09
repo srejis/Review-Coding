@@ -52,6 +52,21 @@ class Checkpoints:
         with database(self.path) as db:
             set_state(db, self.revision, self.profile, uid, state, metadata)
 
+    def phase_current(self, uid, status, versions):
+        key = self.revision, self.profile
+        with database(self.path) as db:
+            row = db.execute("SELECT state FROM analysis_task WHERE snapshot=? AND profile=? AND unit=?",
+                             (*key, uid)).fetchone()
+            if row != (status,):
+                return False
+            for target, version in versions.items():
+                saved = db.execute("SELECT json_extract(data,'$.version') FROM result "
+                                   "WHERE snapshot=? AND profile=? AND unit=?", (*key, target)).fetchone()
+                if saved != (version,):
+                    set_state(db, *key, uid, "WAITING_DEPENDENCIES")
+                    return False
+        return True
+
     def connect(self, uid, submission, reads):
         with database(self.path) as db:
             save_connection(db, self.revision, self.profile, uid, submission, reads)

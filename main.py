@@ -10,6 +10,7 @@ import sys
 sys.dont_write_bytecode = True
 
 from source import database, encode, load_snapshot, snapshot
+from ready_queue import DEFAULT_WORKERS, worker_count
 
 
 def data_directory():
@@ -96,6 +97,7 @@ def main():
     run.add_argument("--previous-profile", type=Path, help="Read a saved source or recovery profile from a JSON file.")
     run.add_argument("--model")
     run.add_argument("--effort")
+    run.add_argument("--workers", type=lambda value: worker_count(int(value)), default=DEFAULT_WORKERS)
     run.add_argument("--limit", type=int, default=12, choices=range(1, 101), metavar="1..100")
     run.add_argument("--seconds", type=int, default=300, choices=range(1, 1801), metavar="1..1800")
     run.add_argument("--cancel-file", type=Path, help=argparse.SUPPRESS)
@@ -105,6 +107,7 @@ def main():
     connections.add_argument("--static-only", action="store_true")
     connections.add_argument("--model")
     connections.add_argument("--effort")
+    connections.add_argument("--workers", type=lambda value: worker_count(int(value)), default=DEFAULT_WORKERS)
     out = sub.add_parser("export")
     out.add_argument("snapshot")
     ui = sub.add_parser("review")
@@ -141,7 +144,8 @@ def main():
             return await analyze(provider, db_path, args.snapshot, args.model or DEFAULT_MODEL,
                                  args.effort or DEFAULT_EFFORT, args.limit, args.seconds, args.unit, full=args.full,
                                  recover=args.recover, previous=encode(json.loads(args.previous_profile.read_text(
-                                     encoding="utf-8-sig"))) if args.previous_profile else None)
+                                     encoding="utf-8-sig"))) if args.previous_profile else None,
+                                 workers=args.workers)
     try:
         match args.command:
             case "status":
@@ -159,7 +163,8 @@ def main():
                 from connection_run import run_connections
                 value = asyncio.run(run_connections(args.root, args.output, args.model or DEFAULT_MODEL,
                                                     args.effort or DEFAULT_EFFORT,
-                                                    None if args.static_only else connection_provider))
+                                                    None if args.static_only else connection_provider,
+                                                    workers=args.workers))
             case "export":
                 value = export(db_path, args.snapshot)
             case "review":

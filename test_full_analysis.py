@@ -53,6 +53,8 @@ class FullAnalysisTests(unittest.IsolatedAsyncioTestCase):
         (self.root/"sample.py").write_text("def a(x):\n    return x\n",encoding="utf8")
         revision,snapshot = register(self.db,self.root)
         ready=asyncio.Event()
+        module=next(uid for uid,unit in snapshot["units"].items() if unit["kind"]=="module")
+        profile_ready=asyncio.Event()
         class HeldProvider(PartitionProvider):
             async def generate(inner,model,effort,instructions,messages,tools):
                 if "sample.py:1:1" in messages[0]["content"]:
@@ -60,13 +62,16 @@ class FullAnalysisTests(unittest.IsolatedAsyncioTestCase):
                     await asyncio.Future()
                 return await super().generate(model,effort,instructions,messages,tools)
         provider=HeldProvider(snapshot)
-        task=asyncio.create_task(analyze(provider,self.db,revision,full=True))
+        def progress(queued, waiting, active):
+            if ready.is_set() and all(uid != module for _, uid in active):
+                profile_ready.set()
+        task=asyncio.create_task(analyze(provider,self.db,revision,full=True,progress=progress))
         await asyncio.wait_for(ready.wait(),10)
+        await asyncio.wait_for(profile_ready.wait(),10)
         task.cancel()
         with self.assertRaises(asyncio.CancelledError):
             await task
         resumed=PartitionProvider(snapshot)
         report=await analyze(resumed,self.db,revision,full=True)
         self.assertEqual(report["remaining"],0)
-        module=next(uid for uid,unit in snapshot["units"].items() if unit["kind"]=="module")
         self.assertNotIn((module,"semantic"),resumed.phases)

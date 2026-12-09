@@ -66,6 +66,7 @@ export default function Progress() {
 
   const counts=status?.counts
   const running=status?.state==='running'
+  const live=status?.live
   const cancelled=status?.state==='cancelled'
   const resolved=counts && counts.complete===counts.total && counts.total>0 && !Object.keys(status?.issues || {}).length
   const hasWork=Boolean(counts && (counts.unprocessed || status?.repairable))
@@ -93,11 +94,20 @@ export default function Progress() {
           ['미처리',counts.unprocessed],['보완 시도',status?.retries]] as const).map(([label,value])=>
           <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
       </dl>}
-      {running && <dl className="progress-stats">
-        <dt>현재 코드 단위</dt><dd>{status?.live?.current_name || status?.live?.current_unit || '준비 중'}</dd>
-        <dt>진행 단계</dt><dd>{status?.live?.phase==='CONNECTING'?'연결 조사':status?.live?.phase==='SEMANTICIZING'?'의미화':'실행 준비'}
-          {status?.live?.attempt ? ` · 자동 보완 ${status.live.attempt}회차` : ''}</dd>
-      </dl>}
+      {running && live && <>
+        <dl className="progress-stats">
+          <dt>설정된 에이전트</dt><dd>{live.workers}개</dd>
+          <dt>실행 중인 에이전트</dt><dd>{live.active_workers.length}개</dd>
+          <dt>큐에 등록된 작업</dt><dd>{live.queued}개</dd>
+          <dt>준비물 대기 작업</dt><dd>{live.waiting}개</dd>
+        </dl>
+        {live.active_workers.length>0 && <ul aria-label="에이전트별 실행 작업">
+          {live.active_workers.map(task=><li key={task.worker}>
+            에이전트 {task.worker} · {task.phase==='connection'?'연결 조사':'의미화'} · {task.name || task.unit}
+            {task.attempt ? ` · 자동 보완 ${task.attempt}회차` : ''}
+          </li>)}
+        </ul>}
+      </>}
       {(error || status?.error) && <p role="alert" className="detail-notice">{error || status?.error}</p>}
       {status?.other_running && <p>다른 프로젝트에서 분석이 진행 중입니다.</p>}
       {status && Object.keys(status.issues).length>0 && <details><summary>원본을 읽지 못한 파일</summary>

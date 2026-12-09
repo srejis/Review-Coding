@@ -22,7 +22,7 @@ try {
   await mkdir(path.join(backend, 'ui'), { recursive: true })
   const backendFiles = ['main.py', 'review_server.py', 'graph_view.py', 'source.py', 'source_relations.py', 'agent.py', 'mcp_tools.py',
     'connection_cfg.py', 'connection_flow.py', 'connection_index.py', 'connection_run.py', 'connection_tools.py',
-    'dependency_scheduler.py', 'dependency_store.py', 'chatgpt_auth.py', 'responses.py', 'requirements.txt']
+    'dependency_scheduler.py', 'dependency_store.py', 'ready_queue.py', 'chatgpt_auth.py', 'responses.py', 'requirements.txt']
   for (const file of backendFiles) await cp(path.join(root, file), path.join(backend, file))
   await cp(path.join(ui, 'dist'), path.join(backend, 'ui', 'dist'), { recursive: true })
   const output = await packager({

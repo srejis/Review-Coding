@@ -18,6 +18,7 @@ from dependency_scheduler import next_repair, repair_reasons
 from dependency_store import Checkpoints, FAILURES, read_state, set_state
 from main import export, register
 from graph_view import completed_graph
+from ready_queue import DEFAULT_WORKERS, worker_count
 from responses import DEFAULT_EFFORT, DEFAULT_MODEL, EFFORTS, Responses
 from source import AnalysisBusy, analysis_lock, database, digest, encode, load_snapshot
 from source_relations import SourceRelations
@@ -134,6 +135,7 @@ class Job:
         self.cursor, self.total = cursor, total
         self.lock = threading.Lock()
         self.summary = {"state": "running"}
+        self.progress = dict(queued=0, waiting=0, active_workers=[])
         self.loop = self.task = None
         self.cancelled = False
         self.thread = threading.Thread(target=self.run, daemon=True)
@@ -167,7 +169,12 @@ class Job:
 
         provider = Responses(await refresh(), refresh=refresh)
         async with provider.client:
-            self.summary = await analyze(provider, self.path, **self.values)
+            self.summary = await analyze(provider, self.path, **self.values, progress=self.update_progress)
+
+    def update_progress(self, queued, waiting, active):
+        self.progress = dict(queued=queued, waiting=waiting, active_workers=sorted(
+            (dict(worker=worker, phase=phase, unit=uid) for (phase, uid), worker in active.items()),
+            key=lambda item: item["worker"]))
 
     def cancel(self):
         with self.lock:
@@ -346,7 +353,8 @@ class Handler(BaseHTTPRequestHandler):
                 "SELECT data FROM event WHERE snapshot=? AND profile=? AND rowid>? AND json_extract(data,'$.state') IN ('CONNECTING','SEMANTICIZING') ORDER BY rowid DESC LIMIT 1",
                 (revision, profile, job.cursor)).fetchone()
         current = json.loads(phase[0]) if phase and job.summary["state"] == "running" else {}
-        return dict(job.summary, revision=revision, model=job.values["model"], effort=job.values["effort"], profile=profile,
+        return dict(job.summary, **job.progress, revision=revision, model=job.values["model"],
+                    workers=job.values.get("workers", DEFAULT_WORKERS), effort=job.values["effort"], profile=profile,
                     current_unit=current.get("unit"), phase=current.get("state"),
                     submitted=count, left=max(0,job.total-count), attempt=current.get("attempt"))
 
@@ -391,6 +399,10 @@ class Handler(BaseHTTPRequestHandler):
                     resumable=resumable)
         if query.get("summary") == "1":
             return dict(base, outstanding=[], repairable=False)
+        if live:
+            live["active_workers"] = [dict(task, name=f"{info['name']} · {info['file']}:{info['line']}",
+                                           attempt=metadata.get(task["unit"], {}).get("attempt"))
+                                      for task in live["active_workers"] if (info := units.get(task["unit"]))]
         if live and live.get("current_unit") in units:
             info = units[live["current_unit"]]
             live["current_name"] = f"{info['name']} · {info['file']}:{info['line']}"
@@ -450,6 +462,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/analyze":
             values = dict(revision=data["revision"], model=data.get("model", DEFAULT_MODEL),
                           effort=data.get("effort", DEFAULT_EFFORT), only=data.get("unit"),
+                          workers=worker_count(data.get("workers", DEFAULT_WORKERS)),
                           full=data.get("unit") is None, recover=True, previous=data.get("previous"))
             with self.server.lock, database(db_path) as db:
                 if self.server.job and self.server.job.thread.is_alive():

@@ -155,7 +155,7 @@ ipcMain.handle('review:folder', async event => {
     { properties: ['openDirectory'] })
   return selections.filePaths[0] || null
 })
-const defaults = { model: 'gpt-6-luna', effort: 'medium', compactExplorer: false, theme: 'editorial' }
+const defaults = { model: 'gpt-6-luna', effort: 'medium', workers: 4, compactExplorer: false, theme: 'editorial' }
 let preferences = defaults
 const efforts = new Set(['none','minimal','low','medium','high','xhigh','max','ultra'])
 let settingsQueue = Promise.resolve()
@@ -173,7 +173,8 @@ async function loadPreferences() {
   try {
     const value = JSON.parse(await readFile(settingsPath(), 'utf8'))
     if (!validPreferences(value)) throw new Error('Invalid desktop settings file.')
-    return { ...value, theme: isTheme(value.theme) ? value.theme : defaults.theme }
+    const workers = Number.isInteger(value.workers) && value.workers > 0 ? value.workers : defaults.workers
+    return { ...value, workers, theme: isTheme(value.theme) ? value.theme : defaults.theme }
   } catch (error) {
     if (error.code === 'ENOENT') return defaults
     console.warn('Could not load desktop settings:', error.message)
@@ -186,11 +187,13 @@ ipcMain.handle('review:preferences', event => {
 })
 ipcMain.handle('review:save-preferences', async (event, value) => {
   trust(event, ['settings'])
-  if (!validPreferences(value) || !isTheme(value.theme)) throw new Error('Invalid desktop settings.')
+  if (!validPreferences(value) || !isTheme(value.theme) || !Number.isInteger(value.workers) || value.workers < 1) {
+    throw new Error('Invalid desktop settings.')
+  }
   const operation = settingsQueue.then(async () => {
     const file = settingsPath(), temp = file + '.tmp'
     await mkdir(path.dirname(file), { recursive: true })
-    const next = { ...preferences, model:value.model, effort:value.effort,
+    const next = { ...preferences, model:value.model, effort:value.effort, workers:value.workers,
       compactExplorer:value.compactExplorer, theme:value.theme }
     await writeFile(temp, JSON.stringify(next), 'utf8')
     await rename(temp, file)
